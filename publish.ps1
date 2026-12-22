@@ -177,7 +177,10 @@ if (-not $NoUpload -and $Server.Trim().Length -gt 0) {
     }
     $uploadFiles += 'beatsync-version.json'
     foreach ($name in $uploadFiles) {
-      $code = & curl.exe -s -o NUL -w '%{http_code}' -X PUT @curlAuth --data-binary "@$(Join-Path $dist $name)" "$srv/$name"
+      $fullPath = Join-Path $dist $name
+      $mb = [math]::Round((Get-Item $fullPath).Length / 1MB, 1)
+      Write-Host "  enviando $name ($mb MB)..." -ForegroundColor Cyan
+      $code = & curl.exe -sS -o NUL -w '%{http_code}' -H "Expect:" @curlAuth -T "$fullPath" "$srv/$name"
       if ($code -ne '200' -and $code -ne '201' -and $code -ne '204') {
         throw "Upload de $name falhou (HTTP $code)"
       }
