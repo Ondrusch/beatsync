@@ -54,13 +54,16 @@ Usa os binários **já compilados** em `dist\BeatSync\BeatSync.exe` e `dist\Beat
 
 > **Importante:** para o Android detectar uma **nova atualização OTA**, o `versionCode` precisa ser maior que o instalado. Use `-SkipBuild` apenas para publicar builds recém-compilados com versão nova ou para a primeira publicação. Para novas atualizações reais no celular, use `.\publish.ps1` ou `-OnlyAndroid`.
 
-### Compilar e enviar apenas uma plataforma
+### Compilar e enviar apenas uma plataforma (notas e versões independentes!)
 ```powershell
-# Somente Android APK
+# Somente Android APK (atualiza só a nota/versão do Android e preserva a do Windows)
 .\publish.ps1 -OnlyAndroid -Notes "Correção no mobile"
 
-# Somente Windows Desktop EXE
+# Somente Windows Desktop EXE + ZIP (atualiza só a nota/versão do Windows e preserva a do Android)
 .\publish.ps1 -OnlyDesktop -Notes "Melhoria no PC"
+
+# Build completo com notas diferentes para cada plataforma
+.\publish.ps1 -DesktopNotes "Nova aba Biblioteca no PC" -AndroidNotes "Cards dark e progresso OTA"
 ```
 
 ### Apenas compilar localmente (sem upload)

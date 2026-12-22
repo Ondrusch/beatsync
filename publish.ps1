@@ -2,15 +2,17 @@
 # Gera SHA-256 de ambos e cria dist\beatsync-version.json (mesmo padrão do DeskRemote).
 #
 # Uso:
-#   .\publish.ps1                           -> compila PC + Android e envia para https://beatsync.brunodev.com.br/dl
-#   .\publish.ps1 -SkipBuild                -> NAO recompila; usa os binarios ja compilados em dist\ e envia em segundos
-#   .\publish.ps1 -OnlyAndroid              -> compila apenas o Android APK e envia
-#   .\publish.ps1 -OnlyDesktop              -> compila apenas o Desktop EXE e envia
-#   .\publish.ps1 -NoUpload                 -> compila localmente sem enviar ao servidor
-#   .\publish.ps1 -Notes "Novidades..."     -> adiciona notas da versão no manifesto
+#   .\publish.ps1                                             -> compila PC + Android e envia tudo
+#   .\publish.ps1 -OnlyAndroid -Notes "Ajuste no mobile"      -> compila/envia só Android e preserva notas/versão do Desktop
+#   .\publish.ps1 -OnlyDesktop -Notes "Ajuste no PC"          -> compila/envia só Desktop e preserva notas/versão do Android
+#   .\publish.ps1 -DesktopNotes "PC..." -AndroidNotes "App.." -> notas separadas no build completo
+#   .\publish.ps1 -SkipBuild                                  -> não recompila; envia os binários já compilados em dist\
+#   .\publish.ps1 -NoUpload                                   -> compila localmente sem enviar ao servidor
 param(
   [string]$Server = "https://beatsync.brunodev.com.br/dl",
   [string]$Notes = "",
+  [string]$DesktopNotes = "",
+  [string]$AndroidNotes = "",
   [switch]$NoUpload,
   [switch]$SkipBuild,
   [switch]$OnlyAndroid,
@@ -82,10 +84,49 @@ if ($buildDesktop -or (-not (Test-Path $zipPath))) {
     Write-Host "  Pacote PC completo gerado: $zipPath" -ForegroundColor Green
   }
 }
+$manifestPath = Join-Path $dist 'beatsync-version.json'
+$prevManifest = $null
+if (Test-Path $manifestPath) {
+  try { $prevManifest = Get-Content $manifestPath -Raw | ConvertFrom-Json } catch {}
+} elseif ($Server.Trim().Length -gt 0) {
+  try {
+    $rawRemote = & curl.exe -s --max-time 8 "$($Server.Trim().TrimEnd('/'))/beatsync-version.json"
+    if ($rawRemote -and $rawRemote.Trim().StartsWith('{')) {
+      $prevManifest = $rawRemote | ConvertFrom-Json
+    }
+  } catch {}
+}
+
 $exeHash = (Get-FileHash $exePath -Algorithm SHA256).Hash.ToLower()
 $apkHash = (Get-FileHash $apkPath -Algorithm SHA256).Hash.ToLower()
 $exeSize = (Get-Item $exePath).Length
 $apkSize = (Get-Item $apkPath).Length
+
+# Preserva versão/notas da plataforma que NÃO foi recompilada nesta execução
+$prevDesk = if ($prevManifest) { $prevManifest.desktop } else { $null }
+$prevAnd  = if ($prevManifest) { if ($prevManifest.android) { $prevManifest.android } else { $prevManifest.app } } else { $null }
+
+$finalDesktopNotes = if ($DesktopNotes.Trim().Length -gt 0) {
+  $DesktopNotes.Trim()
+} elseif ($buildDesktop -or ($SkipBuild -and -not $OnlyAndroid)) {
+  if ($Notes.Trim().Length -gt 0) { $Notes.Trim() } elseif ($prevDesk -and $prevDesk.notes) { [string]$prevDesk.notes } else { "" }
+} else {
+  if ($prevDesk -and $prevDesk.notes) { [string]$prevDesk.notes } else { "" }
+}
+
+$finalAndroidNotes = if ($AndroidNotes.Trim().Length -gt 0) {
+  $AndroidNotes.Trim()
+} elseif ($buildAndroid -or ($SkipBuild -and -not $OnlyDesktop)) {
+  if ($Notes.Trim().Length -gt 0) { $Notes.Trim() } elseif ($prevAnd -and $prevAnd.notes) { [string]$prevAnd.notes } else { "" }
+} else {
+  if ($prevAnd -and $prevAnd.notes) { [string]$prevAnd.notes } else { "" }
+}
+
+if (-not $buildAndroid -and $prevAnd -and $prevAnd.versionCode) {
+  $vCode = [long]$prevAnd.versionCode
+  if ($prevAnd.versionName) { $vName = [string]$prevAnd.versionName }
+  elseif ($prevAnd.version) { $vName = [string]$prevAnd.version }
+}
 
 $androidInfo = [ordered]@{
   versionCode = $vCode
@@ -94,7 +135,7 @@ $androidInfo = [ordered]@{
   sha256      = $apkHash
   size        = $apkSize
   file        = 'BeatSync-Android.apk'
-  notes       = $Notes
+  notes       = $finalAndroidNotes
 }
 $manifest = [ordered]@{
   updatedAt = (Get-Date -Format 'dd/MM/yyyy HH:mm')
@@ -103,19 +144,18 @@ $manifest = [ordered]@{
     sha256  = $exeHash
     size    = $exeSize
     file    = 'BeatSync.exe'
-    notes   = $Notes
+    notes   = $finalDesktopNotes
   }
   android = $androidInfo
   app     = $androidInfo
 }
-$manifestPath = Join-Path $dist 'beatsync-version.json'
 [IO.File]::WriteAllText($manifestPath, ($manifest | ConvertTo-Json -Depth 4))
 
 Write-Host "Manifesto gerado: $manifestPath" -ForegroundColor Green
-Write-Host "  Desktop SHA-256: $exeHash"
-Write-Host "  Android SHA-256: $apkHash"
+Write-Host "  Desktop v$version | SHA-256: $exeHash | Notas: $finalDesktopNotes"
+Write-Host "  Android v$vName ($vCode) | SHA-256: $apkHash | Notas: $finalAndroidNotes"
 
-# 5. Upload via HTTP PUT (igual DeskRemote) salvo se -NoUpload for passado
+# 5. Upload via HTTP PUT (envia apenas os artefatos da plataforma publicada)
 if (-not $NoUpload -and $Server.Trim().Length -gt 0) {
   $srv = $Server.Trim().TrimEnd('/')
   $tokenFile = Join-Path $root 'keys\UPDATE_TOKEN.txt'
@@ -127,8 +167,15 @@ if (-not $NoUpload -and $Server.Trim().Length -gt 0) {
       "Authorization: Bearer $tok" | Set-Content $hdr -Encoding ascii -NoNewline
       $curlAuth = @('-H', "@$hdr")
     }
-    $uploadFiles = @('BeatSync.exe', 'BeatSync-Android.apk', 'beatsync-version.json')
-    if (Test-Path $zipPath) { $uploadFiles = @('BeatSync-Desktop.zip') + $uploadFiles }
+    $uploadFiles = @()
+    if (-not $OnlyAndroid) {
+      if (Test-Path $zipPath) { $uploadFiles += 'BeatSync-Desktop.zip' }
+      $uploadFiles += 'BeatSync.exe'
+    }
+    if (-not $OnlyDesktop) {
+      $uploadFiles += 'BeatSync-Android.apk'
+    }
+    $uploadFiles += 'beatsync-version.json'
     foreach ($name in $uploadFiles) {
       $code = & curl.exe -s -o NUL -w '%{http_code}' -X PUT @curlAuth --data-binary "@$(Join-Path $dist $name)" "$srv/$name"
       if ($code -ne '200' -and $code -ne '201' -and $code -ne '204') {
