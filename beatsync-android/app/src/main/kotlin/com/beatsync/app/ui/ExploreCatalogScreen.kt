@@ -604,7 +604,15 @@ fun ExploreCatalogScreen(
         OutlinedTextField(
             value = query,
             onValueChange = { query = it },
-            placeholder = { Text("Buscar músicas, playlists, álbuns ou artistas...", color = TextMuted, fontSize = 13.sp) },
+            placeholder = {
+                Text(
+                    "Buscar músicas, playlists...",
+                    color = TextMuted,
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            },
             leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = SpotifyGreen) },
             trailingIcon = {
                 if (isLoading) {
