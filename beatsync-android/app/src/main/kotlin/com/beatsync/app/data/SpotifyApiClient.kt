@@ -149,7 +149,7 @@ object SpotifyApiClient {
             kind = "playlist",
             title = "Top 100 músicas — Brasil",
             subtitle = "YouTube Music Oficial · Rankings",
-            coverUrl = "https://yt3.googleusercontent.com/x63zZssCD_Xl5ZLwMgEmAdcovRBSDtZumJmo06DYc4uDEs8tLrhadJ43xb2u1dOBf6HnSy6qYXs=s1200",
+            coverUrl = "https://yt3.googleusercontent.com/MP_qm15MfN1Y2Jpx3sYfw4Fz0w1xvC33JJ9ICVCl7TcJUDmxxTN7IA0q7NXkzLgW7sAq-VXF6-Ot=s1200",
             url = "https://music.youtube.com/playlist?list=PL4fGSI1pDJn7rGBE8kEC0CqTa1nMh9AKB",
         ),
         CatalogItem(
@@ -212,7 +212,7 @@ object SpotifyApiClient {
             kind = "playlist",
             title = "Top 100 músicas no mundo",
             subtitle = "YouTube Music Oficial · Global",
-            coverUrl = "https://yt3.googleusercontent.com/rVvVrSFdeXEiYIErvPt6shku3M8H53PDg_C95m8yoTXKTfOUW3-ajl-V5dcVf3NxR3TRGsRCbg=s1200",
+            coverUrl = "https://yt3.googleusercontent.com/tJDbaZ7FhnGhgX7dvCWjLKJ9uT2LwMKdQQ13fi5FaNx9FaHA8XByfbOlYDoUr6aOnNioy4HOyfI=s1200",
             url = "https://music.youtube.com/playlist?list=PL4fGSI1pDJn6puJdseH2Rt9sMvt9E2M4i",
         ),
     )
@@ -296,6 +296,47 @@ object SpotifyApiClient {
             }
         }
 
+    private fun serverOrigin(serverUrl: String): String {
+        val norm = AppUpdater.normalizeBaseUrl(serverUrl)
+        if (norm.isBlank()) return ""
+        return norm.removeSuffix("/dl").trimEnd('/')
+    }
+
+    suspend fun checkProxyAvailable(serverUrl: String): Boolean = withContext(Dispatchers.IO) {
+        val origin = serverOrigin(serverUrl)
+        if (origin.isBlank()) return@withContext false
+        runCatching {
+            val req = Request.Builder().url("$origin/api/spotify/status").build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@runCatching false
+                val raw = resp.body?.string().orEmpty()
+                JSONObject(raw).optBoolean("enabled", false)
+            }
+        }.getOrDefault(false)
+    }
+
+    suspend fun searchCatalogViaProxy(
+        query: String,
+        serverUrl: String,
+    ): CatalogSearchResult? = withContext(Dispatchers.IO) {
+        val origin = serverOrigin(serverUrl)
+        if (origin.isBlank()) return@withContext null
+        val t0 = System.currentTimeMillis()
+        runCatching {
+            val encQ = URLEncoder.encode(query.trim(), "UTF-8")
+            val url = "$origin/api/spotify/search?q=$encQ&type=track,playlist,album&market=BR&limit=50"
+            val req = Request.Builder().url(url).build()
+            val raw = client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    BeatSyncLogger.log(LogTag.ERROR, "Spotify Proxy HTTP ${resp.code}")
+                    return@runCatching null
+                }
+                resp.body?.string().orEmpty()
+            }
+            parseSearchJson(query, raw, t0, "Spotify Proxy")
+        }.getOrNull()
+    }
+
     suspend fun searchCatalog(
         query: String,
         clientId: String,
@@ -321,6 +362,11 @@ object SpotifyApiClient {
                 }
                 resp.body?.string().orEmpty()
             }
+            parseSearchJson(query, raw, t0, "Spotify API")
+        }.getOrNull()
+    }
+
+    private fun parseSearchJson(query: String, raw: String, t0: Long, sourceLabel: String): CatalogSearchResult {
             val root = JSONObject(raw)
 
             val songs = mutableListOf<CatalogItem>()
@@ -412,9 +458,8 @@ object SpotifyApiClient {
 
             BeatSyncLogger.log(
                 LogTag.SEARCH,
-                "Spotify API '$query': ${songs.size} música(s), ${playlists.size} playlist(s), ${albums.size} álbum(ns) em ${System.currentTimeMillis() - t0}ms",
+                "$sourceLabel '$query': ${songs.size} música(s), ${playlists.size} playlist(s), ${albums.size} álbum(ns) em ${System.currentTimeMillis() - t0}ms",
             )
-            CatalogSearchResult(query = query, songs = songs, playlists = playlists, albums = albums)
-        }.getOrNull()
+            return CatalogSearchResult(query = query, songs = songs, playlists = playlists, albums = albums)
     }
 }

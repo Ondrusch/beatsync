@@ -353,12 +353,17 @@ fun BeatSyncRoot(viewModel: BeatSyncViewModel) {
         },
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
-            // Banner de atualização automática disponível (igual DeskRemote)
+            // Banner de atualização automática disponível + Modal de Novidades (Changelog)
             val availUpd = state.availableUpdate
+            var showChangelogDialog by remember(availUpd?.versionCode) { mutableStateOf(false) }
             if (availUpd != null) {
                 val act = LocalContext.current as? Activity
                 val dlPct = state.updateDownloadPct
+                val sizeMbText = if (availUpd.sizeBytes > 0L) {
+                    String.format(Locale.US, "%.1f MB", availUpd.sizeBytes / (1024.0 * 1024.0))
+                } else ""
                 Surface(
+                    onClick = { if (dlPct == null) showChangelogDialog = true },
                     color = SpotifyGreen.copy(alpha = 0.16f),
                     border = BorderStroke(1.dp, SpotifyGreen),
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
@@ -372,14 +377,17 @@ fun BeatSyncRoot(viewModel: BeatSyncViewModel) {
                         Icon(Icons.Default.Download, contentDescription = null, tint = SpotifyGreen, modifier = Modifier.size(20.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                "Nova versão v${availUpd.versionName}",
+                                buildString {
+                                    append("Nova versão v${availUpd.versionName}")
+                                    if (sizeMbText.isNotBlank()) append(" · $sizeMbText")
+                                },
                                 color = TextPrimary,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 12.5.sp,
                             )
                             Text(
                                 if (dlPct != null) "Baixando e validando SHA-256... $dlPct%"
-                                else availUpd.notes.ifBlank { "Toque em Atualizar para instalar automaticamente." },
+                                else availUpd.notes.ifBlank { "Toque para ver novidades e instalar automaticamente." },
                                 color = TextMuted,
                                 fontSize = 11.sp,
                                 maxLines = 1,
@@ -387,7 +395,7 @@ fun BeatSyncRoot(viewModel: BeatSyncViewModel) {
                             )
                         }
                         Button(
-                            onClick = { if (act != null) viewModel.installAvailableUpdate(act) },
+                            onClick = { if (dlPct == null) showChangelogDialog = true },
                             enabled = dlPct == null && act != null,
                             colors = ButtonDefaults.buttonColors(containerColor = SpotifyGreen, contentColor = Color.Black),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
@@ -401,14 +409,76 @@ fun BeatSyncRoot(viewModel: BeatSyncViewModel) {
                         }
                     }
                 }
+
+                if (showChangelogDialog && act != null) {
+                    AlertDialog(
+                        onDismissRequest = { showChangelogDialog = false },
+                        containerColor = BgCard,
+                        title = {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("Atualização disponível", color = SpotifyGreen, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                Text("BeatSync v${availUpd.versionName}", color = TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
+                            }
+                        },
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                val installedVer = AppUpdater.installedVersionName(context)
+                                Surface(color = BgCardAlt, shape = RoundedCornerShape(10.dp), border = BorderStroke(1.dp, BorderSubtle)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Column {
+                                            Text("Instalada", color = TextMuted, fontSize = 10.5.sp)
+                                            Text("v$installedVer", color = TextPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                                        }
+                                        Column(horizontalAlignment = Alignment.End) {
+                                            Text("Tamanho", color = TextMuted, fontSize = 10.5.sp)
+                                            Text(sizeMbText.ifBlank { "Verificado SHA-256" }, color = SpotifyGreen, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text("Novidades desta versão", color = TextPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                                    Text(
+                                        availUpd.notes.ifBlank { "Melhorias de desempenho, correções e recursos atualizados." },
+                                        color = TextMuted,
+                                        fontSize = 12.5.sp,
+                                        lineHeight = 18.sp,
+                                    )
+                                }
+                            }
+                        },
+                        confirmButton = {
+                            Button(
+                                onClick = {
+                                    showChangelogDialog = false
+                                    viewModel.installAvailableUpdate(act)
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = SpotifyGreen, contentColor = Color.Black),
+                                shape = RoundedCornerShape(10.dp),
+                            ) {
+                                Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Baixar e Instalar", fontWeight = FontWeight.Bold)
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { showChangelogDialog = false }) {
+                                Text("Depois", color = TextMuted)
+                            }
+                        },
+                    )
+                }
             }
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 Crossfade(targetState = selectedTab, label = "tab_fade") { tab ->
                 when (tab) {
                     0 -> {
-                        val spotifyReady = state.settings.spotifyApiEnabled &&
+                        val hasCustomSpotify = state.settings.spotifyApiEnabled &&
                             state.settings.spotifyClientId.isNotBlank() &&
                             state.settings.spotifyClientSecret.isNotBlank()
+                        val spotifyReady = hasCustomSpotify || state.spotifyProxyAvailable
                         ExploreCatalogScreen(
                             result = state.catalogResult,
                             isLoading = state.isSearchingCatalog,
@@ -619,22 +689,8 @@ private fun MiniPlayerBar(
             .clickable { onOpenFullScreen() },
     ) {
         Column {
-            if (playerState.isBuffering) {
-                LinearProgressIndicator(
-                    modifier = Modifier.fillMaxWidth().height(2.dp),
-                    color = SpotifyGreen,
-                    trackColor = BgCardAlt,
-                )
-            } else {
-                LinearProgressIndicator(
-                    progress = { progress },
-                    modifier = Modifier.fillMaxWidth().height(2.dp),
-                    color = SpotifyGreen,
-                    trackColor = BgCardAlt,
-                )
-            }
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 EmbeddedArtworkThumb(
@@ -705,6 +761,20 @@ private fun MiniPlayerBar(
                 IconButton(onClick = onClose, modifier = Modifier.size(28.dp)) {
                     Icon(Icons.Default.Close, contentDescription = "Fechar player", tint = TextMuted, modifier = Modifier.size(16.dp))
                 }
+            }
+            if (playerState.isBuffering) {
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth().height(2.5.dp),
+                    color = SpotifyGreen,
+                    trackColor = Color.White.copy(alpha = 0.14f),
+                )
+            } else {
+                LinearProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier.fillMaxWidth().height(2.5.dp),
+                    color = SpotifyGreen,
+                    trackColor = Color.White.copy(alpha = 0.14f),
+                )
             }
         }
     }

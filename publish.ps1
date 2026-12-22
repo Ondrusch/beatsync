@@ -71,8 +71,17 @@ if ($buildAndroid) {
 }
 if (-not (Test-Path $apkPath)) { throw "BeatSync-Android.apk não encontrado em $apkPath" }
 
-# 4. Calcula SHA-256 e gera dist\beatsync-version.json (UTF-8 sem BOM)
-Write-Host "[3/3] Gerando beatsync-version.json com SHA-256..." -ForegroundColor Cyan
+# 4. Gera pacote completo BeatSync-Desktop.zip (para primeira instalação no PC) e beatsync-version.json
+Write-Host "[3/3] Gerando BeatSync-Desktop.zip e beatsync-version.json com SHA-256..." -ForegroundColor Cyan
+$zipPath = Join-Path $dist 'BeatSync-Desktop.zip'
+$deskDir = Join-Path $dist 'BeatSync'
+if ($buildDesktop -or (-not (Test-Path $zipPath))) {
+  if (Test-Path $deskDir) {
+    Remove-Item $zipPath -Force -ErrorAction SilentlyContinue
+    Compress-Archive -Path (Join-Path $deskDir '*') -DestinationPath $zipPath -CompressionLevel Fast
+    Write-Host "  Pacote PC completo gerado: $zipPath" -ForegroundColor Green
+  }
+}
 $exeHash = (Get-FileHash $exePath -Algorithm SHA256).Hash.ToLower()
 $apkHash = (Get-FileHash $apkPath -Algorithm SHA256).Hash.ToLower()
 $exeSize = (Get-Item $exePath).Length
@@ -118,7 +127,9 @@ if (-not $NoUpload -and $Server.Trim().Length -gt 0) {
       "Authorization: Bearer $tok" | Set-Content $hdr -Encoding ascii -NoNewline
       $curlAuth = @('-H', "@$hdr")
     }
-    foreach ($name in 'BeatSync.exe', 'BeatSync-Android.apk', 'beatsync-version.json') {
+    $uploadFiles = @('BeatSync.exe', 'BeatSync-Android.apk', 'beatsync-version.json')
+    if (Test-Path $zipPath) { $uploadFiles = @('BeatSync-Desktop.zip') + $uploadFiles }
+    foreach ($name in $uploadFiles) {
       $code = & curl.exe -s -o NUL -w '%{http_code}' -X PUT @curlAuth --data-binary "@$(Join-Path $dist $name)" "$srv/$name"
       if ($code -ne '200' -and $code -ne '201' -and $code -ne '204') {
         throw "Upload de $name falhou (HTTP $code)"

@@ -1720,28 +1720,39 @@ class SpotdlGUI(ctk.CTk):
         if not q:
             return
         use_spotify = self._catalog_source.get() == "Spotify (API)"
-        if use_spotify:
-            if not self._spotify_api_enabled.get() or not self._spotify_client_id.get().strip() or not self._spotify_client_secret.get().strip():
-                self._show_toast("Ative a API do Spotify e informe Client ID/Secret em Configurações!", tone="warn")
-                self._catalog_source.set("YouTube Music")
-                use_spotify = False
+        has_custom_spotify = bool(
+            self._spotify_api_enabled.get()
+            and self._spotify_client_id.get().strip()
+            and self._spotify_client_secret.get().strip()
+        )
+        ota_url = self._update_server_url.get().strip()
+        use_spotify_proxy = use_spotify and (not has_custom_spotify) and bool(ota_url)
+        if use_spotify and not has_custom_spotify and not use_spotify_proxy:
+            self._show_toast("Configure o servidor OTA ou informe Client ID/Secret do Spotify em Configurações!", tone="warn")
+            self._catalog_source.set("YouTube Music")
+            use_spotify = False
 
         self._catalog_query.set(q)
         self._catalog_detail_item = None
         self._catalog_search_btn.configure(state="disabled", text="Buscando...")
-        src_lbl = "Spotify API" if use_spotify else "YouTube Music"
+        src_lbl = "Spotify" if use_spotify else "YouTube Music"
         self._catalog_status_lbl.configure(text=f"Buscando '{q}' ({src_lbl})...")
 
         cid = self._spotify_client_id.get().strip()
         csec = self._spotify_client_secret.get().strip()
 
         def _bg() -> None:
-            res = SPOTIFY_API.search_catalog(q, cid, csec) if use_spotify else NATIVE_YTDL.search_catalog(q)
+            if use_spotify and has_custom_spotify:
+                res = SPOTIFY_API.search_catalog(q, cid, csec)
+            elif use_spotify_proxy:
+                res = SPOTIFY_API.search_catalog_via_proxy(q, ota_url)
+            else:
+                res = NATIVE_YTDL.search_catalog(q)
             def _ui() -> None:
                 self._catalog_search_btn.configure(state="normal", text=" Buscar")
                 if res is None:
-                    self._catalog_status_lbl.configure(text="Falha na busca. Verifique as credenciais em Configurações.")
-                    self._show_toast("Falha na API do Spotify — verifique Client ID e Secret", tone="error")
+                    self._catalog_status_lbl.configure(text="Falha na busca. Verifique o servidor ou suas credenciais Spotify em Configurações.")
+                    self._show_toast("Falha ao buscar no Spotify — verifique o proxy ou Client ID/Secret", tone="error")
                     return
                 self._catalog_result = res
                 self._catalog_status_lbl.configure(
@@ -3397,8 +3408,8 @@ class SpotdlGUI(ctk.CTk):
 
         sp_api_sec = self._section(
             scroll,
-            "API Oficial do Spotify (Opcional)",
-            "Ative para buscar Playlists, Álbuns e Músicas do Spotify nativamente na aba Explorar (Client ID e Secret do Spotify Developer).",
+            "API Oficial do Spotify (Credenciais Personalizadas — Opcional)",
+            "Por padrão o BeatSync usa o proxy seguro do servidor. Ative e preencha abaixo somente se quiser usar seu próprio Client ID e Secret.",
         )
         sp_api_sec.grid(row=6, column=0, sticky="ew", pady=(0, 10))
         sp_body = sp_api_sec._body

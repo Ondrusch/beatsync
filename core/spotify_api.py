@@ -65,7 +65,7 @@ OFFICIAL_YTM_PLAYLISTS: List[CatalogItem] = [
         kind="playlist",
         title="Top 100 músicas — Brasil",
         subtitle="YouTube Music Oficial · Rankings",
-        cover_url="https://yt3.googleusercontent.com/x63zZssCD_Xl5ZLwMgEmAdcovRBSDtZumJmo06DYc4uDEs8tLrhadJ43xb2u1dOBf6HnSy6qYXs=s1200",
+        cover_url="https://yt3.googleusercontent.com/MP_qm15MfN1Y2Jpx3sYfw4Fz0w1xvC33JJ9ICVCl7TcJUDmxxTN7IA0q7NXkzLgW7sAq-VXF6-Ot=s1200",
         url="https://music.youtube.com/playlist?list=PL4fGSI1pDJn7rGBE8kEC0CqTa1nMh9AKB",
     ),
     CatalogItem(
@@ -128,7 +128,7 @@ OFFICIAL_YTM_PLAYLISTS: List[CatalogItem] = [
         kind="playlist",
         title="Top 100 músicas no mundo",
         subtitle="YouTube Music Oficial · Global",
-        cover_url="https://yt3.googleusercontent.com/rVvVrSFdeXEiYIErvPt6shku3M8H53PDg_C95m8yoTXKTfOUW3-ajl-V5dcVf3NxR3TRGsRCbg=s1200",
+        cover_url="https://yt3.googleusercontent.com/tJDbaZ7FhnGhgX7dvCWjLKJ9uT2LwMKdQQ13fi5FaNx9FaHA8XByfbOlYDoUr6aOnNioy4HOyfI=s1200",
         url="https://music.youtube.com/playlist?list=PL4fGSI1pDJn6puJdseH2Rt9sMvt9E2M4i",
     ),
 ]
@@ -204,6 +204,25 @@ class SpotifyApiClient:
             return True, "Conectado à API oficial do Spotify!"
         return False, err or "Falha ao autenticar no Spotify."
 
+    def search_catalog_via_proxy(self, query: str, server_url: str) -> Optional[CatalogSearchResult]:
+        base = (server_url or "").strip().rstrip("/")
+        if base.endswith("/dl"):
+            base = base[:-3].rstrip("/")
+        if not base:
+            return None
+        t0 = time.monotonic()
+        try:
+            url = f"{base}/api/spotify/search?q={quote(query.strip())}&type=track,playlist,album&market=BR&limit=50"
+            resp = self._session.get(url, timeout=12)
+            if not resp.ok:
+                LOGGER.log("ERRO", f"Spotify Proxy HTTP {resp.status_code}")
+                return None
+            root = resp.json()
+        except Exception as exc:
+            LOGGER.log("ERRO", f"Spotify Proxy exceção: {exc}")
+            return None
+        return self._parse_search_json(query, root, t0, "Spotify Proxy")
+
     def search_catalog(self, query: str, client_id: str, client_secret: str) -> Optional[CatalogSearchResult]:
         t0 = time.monotonic()
         tok, err = self.get_access_token(client_id, client_secret)
@@ -220,6 +239,9 @@ class SpotifyApiClient:
         except Exception as exc:
             LOGGER.log("ERRO", f"Spotify search exceção: {exc}")
             return None
+        return self._parse_search_json(query, root, t0, "Spotify API")
+
+    def _parse_search_json(self, query: str, root: dict, t0: float, source_label: str) -> CatalogSearchResult:
 
         songs: List[CatalogItem] = []
         for o in (root.get("tracks") or {}).get("items") or []:
@@ -291,7 +313,7 @@ class SpotifyApiClient:
 
         LOGGER.log(
             "BUSCA",
-            f"Spotify API '{query}': {len(songs)} música(s), {len(playlists)} playlist(s), {len(albums)} álbum(ns) em {int((time.monotonic() - t0) * 1000)}ms",
+            f"{source_label} '{query}': {len(songs)} música(s), {len(playlists)} playlist(s), {len(albums)} álbum(ns) em {int((time.monotonic() - t0) * 1000)}ms",
         )
         return CatalogSearchResult(query=query, songs=songs, playlists=playlists, albums=albums)
 

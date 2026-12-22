@@ -113,6 +113,7 @@ data class BeatSyncUiState(
     val availableUpdate: AppUpdater.Release? = null,
     val isCheckingUpdate: Boolean = false,
     val updateDownloadPct: Int? = null,
+    val spotifyProxyAvailable: Boolean = false,
 )
 
 class BeatSyncViewModel(application: Application) : AndroidViewModel(application) {
@@ -204,6 +205,10 @@ class BeatSyncViewModel(application: Application) : AndroidViewModel(application
         refreshLibrary()
         if (s.updateServerUrl.isNotBlank()) {
             checkAppUpdate(silent = true)
+            viewModelScope.launch {
+                val proxyOk = SpotifyApiClient.checkProxyAvailable(s.updateServerUrl)
+                _uiState.update { it.copy(spotifyProxyAvailable = proxyOk) }
+            }
         }
     }
 
@@ -1431,19 +1436,30 @@ class BeatSyncViewModel(application: Application) : AndroidViewModel(application
         val q = query.trim()
         if (q.isEmpty()) return
         val st = _uiState.value
-        val useSpotify = st.catalogSource == "spotify" &&
-            st.settings.spotifyApiEnabled &&
+        val hasCustomSpotify = st.settings.spotifyApiEnabled &&
             st.settings.spotifyClientId.isNotBlank() &&
             st.settings.spotifyClientSecret.isNotBlank()
+        val useSpotifyCustom = st.catalogSource == "spotify" && hasCustomSpotify
+        val useSpotifyProxy = st.catalogSource == "spotify" && !hasCustomSpotify && st.settings.updateServerUrl.isNotBlank()
         _uiState.update { it.copy(isSearchingCatalog = true) }
         viewModelScope.launch {
-            val res = if (useSpotify) {
-                SpotifyApiClient.searchCatalog(q, st.settings.spotifyClientId, st.settings.spotifyClientSecret)
-            } else {
-                runCatching { nativeYtdl.searchCatalog(q) }.getOrNull()
+            val res = when {
+                useSpotifyCustom -> SpotifyApiClient.searchCatalog(
+                    q,
+                    st.settings.spotifyClientId,
+                    st.settings.spotifyClientSecret,
+                )
+                useSpotifyProxy -> SpotifyApiClient.searchCatalogViaProxy(
+                    q,
+                    st.settings.updateServerUrl,
+                )
+                else -> runCatching { nativeYtdl.searchCatalog(q) }.getOrNull()
             }
-            if (res == null && useSpotify) {
-                showToast("Falha na API do Spotify. Verifique Client ID/Secret em Config.")
+            if (res == null && (useSpotifyCustom || useSpotifyProxy)) {
+                showToast(
+                    if (useSpotifyCustom) "Falha na API do Spotify. Verifique Client ID/Secret em Config."
+                    else "Proxy Spotify indisponível no servidor. Você pode configurar suas chaves em Config."
+                )
             }
             _uiState.update {
                 it.copy(
