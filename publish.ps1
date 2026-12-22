@@ -1,4 +1,4 @@
-# Publica uma nova versão do BeatSync (Windows Desktop + Android APK).
+﻿# Publica uma nova versão do BeatSync (Windows Desktop + Android APK).
 # Gera SHA-256 de ambos e cria dist\beatsync-version.json (mesmo padrão do DeskRemote).
 #
 # Uso:
@@ -75,12 +75,15 @@ if (-not (Test-Path $apkPath)) { throw "BeatSync-Android.apk não encontrado em 
 Write-Host "[3/3] Gerando beatsync-version.json com SHA-256..." -ForegroundColor Cyan
 $exeHash = (Get-FileHash $exePath -Algorithm SHA256).Hash.ToLower()
 $apkHash = (Get-FileHash $apkPath -Algorithm SHA256).Hash.ToLower()
+$exeSize = (Get-Item $exePath).Length
+$apkSize = (Get-Item $apkPath).Length
 
 $androidInfo = [ordered]@{
   versionCode = $vCode
   versionName = $vName
   version     = $vName
   sha256      = $apkHash
+  size        = $apkSize
   file        = 'BeatSync-Android.apk'
   notes       = $Notes
 }
@@ -89,6 +92,7 @@ $manifest = [ordered]@{
   desktop = [ordered]@{
     version = $version
     sha256  = $exeHash
+    size    = $exeSize
     file    = 'BeatSync.exe'
     notes   = $Notes
   }

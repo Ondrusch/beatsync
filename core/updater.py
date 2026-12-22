@@ -27,6 +27,7 @@ class DesktopRelease:
     sha256: str
     file_name: str = "BeatSync.exe"
     notes: str = ""
+    size_bytes: int = 0
 
 
 def normalize_base_url(raw: str) -> str:
@@ -72,8 +73,9 @@ def check_desktop_update(
         sha = str(desk.get("sha256") or "").strip()
         fn = str(desk.get("file") or "BeatSync.exe").strip() or "BeatSync.exe"
         notes = str(desk.get("notes") or "").strip()
+        sz = int(desk.get("size") or 0)
         if ver and sha and is_newer_version(ver, APP_VERSION):
-            return DesktopRelease(version=ver, sha256=sha, file_name=fn, notes=notes), None
+            return DesktopRelease(version=ver, sha256=sha, file_name=fn, notes=notes, size_bytes=sz), None
         return None, None
     except Exception as exc:
         return None, str(exc)
@@ -97,10 +99,11 @@ def download_and_apply_desktop_update(
     old_path = exe_path.with_suffix(".exe.old")
 
     try:
-        with requests.get(dl_url, headers=_auth_headers(token), stream=True, timeout=180) as resp:
+        dl_headers = {**_auth_headers(token), "Accept-Encoding": "identity"}
+        with requests.get(dl_url, headers=dl_headers, stream=True, timeout=180) as resp:
             if not resp.ok:
                 return False, f"Falha ao baixar atualização (HTTP {resp.status_code})"
-            total = int(resp.headers.get("Content-Length") or 0)
+            total = int(resp.headers.get("Content-Length") or 0) or int(release.size_bytes or 0)
             h = hashlib.sha256()
             got = 0
             last_pct = -1
@@ -111,11 +114,16 @@ def download_and_apply_desktop_update(
                     f.write(chunk)
                     h.update(chunk)
                     got += len(chunk)
-                    if total > 0 and on_progress is not None:
-                        pct = min(100, int((got * 100) / total))
+                    if on_progress is not None:
+                        if total > 0:
+                            pct = min(100, int((got * 100) / total))
+                        else:
+                            pct = min(99, max(1, int((got * 100) / (25 * 1024 * 1024))))
                         if pct != last_pct:
                             last_pct = pct
                             on_progress(pct)
+            if on_progress is not None:
+                on_progress(100)
 
         if h.hexdigest().lower() != release.sha256.lower():
             tmp_path.unlink(missing_ok=True)

@@ -31,6 +31,7 @@ object AppUpdater {
         val sha256: String,
         val fileName: String = "BeatSync-Android.apk",
         val notes: String = "",
+        val sizeBytes: Long = 0L,
     )
 
     private val http = OkHttpClient.Builder()
@@ -58,8 +59,11 @@ object AppUpdater {
         }.getOrDefault("1.0.0")
     }
 
-    private fun buildRequest(url: String, token: String): Request {
+    private fun buildRequest(url: String, token: String, noGzip: Boolean = false): Request {
         val b = Request.Builder().url(url)
+        if (noGzip) {
+            b.header("Accept-Encoding", "identity")
+        }
         val cleanTok = token.trim()
         if (cleanTok.isNotEmpty()) {
             b.header("Authorization", "Bearer $cleanTok")
@@ -81,14 +85,16 @@ object AppUpdater {
                     return@runCatching null to "Servidor respondeu HTTP ${resp.code}"
                 }
                 val raw = resp.body?.string().orEmpty()
-                val appObj = JSONObject(raw).optJSONObject("app")
+                val root = JSONObject(raw)
+                val appObj = root.optJSONObject("app") ?: root.optJSONObject("android")
                     ?: return@runCatching null to "Manifesto sem bloco 'app'."
                 val rel = Release(
                     versionCode = appObj.optLong("versionCode", 0L),
-                    versionName = appObj.optString("version", ""),
+                    versionName = appObj.optString("version", appObj.optString("versionName", "")),
                     sha256 = appObj.optString("sha256", ""),
                     fileName = appObj.optString("file", "BeatSync-Android.apk").ifBlank { "BeatSync-Android.apk" },
                     notes = appObj.optString("notes", ""),
+                    sizeBytes = appObj.optLong("size", 0L),
                 )
                 val curCode = installedVersionCode(ctx)
                 if (rel.versionCode > curCode && rel.sha256.isNotBlank()) {
@@ -133,10 +139,13 @@ object AppUpdater {
         try {
             val dir = File(activity.cacheDir, "updates").apply { mkdirs() }
             val file = File(dir, "BeatSync-Update.apk")
-            http.newCall(buildRequest(apkUrl, token)).execute().use { resp ->
+            http.newCall(buildRequest(apkUrl, token, noGzip = true)).execute().use { resp ->
                 if (!resp.isSuccessful) error("Servidor respondeu HTTP ${resp.code}")
                 val body = resp.body ?: error("Resposta vazia")
-                val total = body.contentLength()
+                val total = body.contentLength().takeIf { it > 0 }
+                    ?: resp.header("Content-Length")?.toLongOrNull()?.takeIf { it > 0 }
+                    ?: rel.sizeBytes.takeIf { it > 0 }
+                    ?: -1L
                 val md = MessageDigest.getInstance("SHA-256")
                 body.byteStream().use { inp ->
                     file.outputStream().use { out ->
@@ -155,8 +164,16 @@ object AppUpdater {
                                     lastPct = pct
                                     onProgress(pct)
                                 }
+                            } else {
+                                // Fallback caso proxy não informe Content-Length nem manifesto tenha size
+                                val estPct = ((got * 100L) / (80L * 1024L * 1024L)).toInt().coerceIn(1, 99)
+                                if (estPct != lastPct) {
+                                    lastPct = estPct
+                                    onProgress(estPct)
+                                }
                             }
                         }
+                        onProgress(100)
                     }
                 }
                 val hex = md.digest().joinToString("") { "%02x".format(it) }
