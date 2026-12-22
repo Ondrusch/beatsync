@@ -77,10 +77,10 @@ if (-not (Test-Path $apkPath)) { throw "BeatSync-Android.apk não encontrado em 
 Write-Host "[3/3] Gerando BeatSync-Desktop.zip e beatsync-version.json com SHA-256..." -ForegroundColor Cyan
 $zipPath = Join-Path $dist 'BeatSync-Desktop.zip'
 $deskDir = Join-Path $dist 'BeatSync'
-if ($buildDesktop -or (-not (Test-Path $zipPath))) {
+if ((-not $OnlyAndroid) -and ($buildDesktop -or (-not (Test-Path $zipPath)))) {
   if (Test-Path $deskDir) {
     Remove-Item $zipPath -Force -ErrorAction SilentlyContinue
-    Compress-Archive -Path (Join-Path $deskDir '*') -DestinationPath $zipPath -CompressionLevel Fast
+    Compress-Archive -Path (Join-Path $deskDir '*') -DestinationPath $zipPath -CompressionLevel Fastest
     Write-Host "  Pacote PC completo gerado: $zipPath" -ForegroundColor Green
   }
 }
