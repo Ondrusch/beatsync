@@ -63,7 +63,7 @@ if ($buildAndroid) {
   Push-Location (Join-Path $root 'beatsync-android')
   try {
     .\gradlew.bat --stop | Out-Null
-    Remove-Item 'app\build\intermediates\packaged_res','app\build\intermediates\merged_res_blame_folder','app\build\intermediates\merged_res','app\build\intermediates\incremental' -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item 'app\build\outputs\apk\debug','app\build\intermediates\packaged_res','app\build\intermediates\merged_res_blame_folder','app\build\intermediates\merged_res','app\build\intermediates\incremental' -Recurse -Force -ErrorAction SilentlyContinue
     .\gradlew.bat assembleDebug --no-daemon --no-configuration-cache "-PvCode=$vCode" "-PvName=$vName"
     if ($LASTEXITCODE -ne 0) { throw 'Gradle falhou' }
   } finally { Pop-Location }
