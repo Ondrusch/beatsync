@@ -1,0 +1,129 @@
+# Publica uma nova versão do BeatSync (Windows Desktop + Android APK).
+# Gera SHA-256 de ambos e cria dist\beatsync-version.json (mesmo padrão do DeskRemote).
+#
+# Uso:
+#   .\publish.ps1                           -> compila PC + Android e envia para https://beatsync.brunodev.com.br/dl
+#   .\publish.ps1 -SkipBuild                -> NAO recompila; usa os binarios ja compilados em dist\ e envia em segundos
+#   .\publish.ps1 -OnlyAndroid              -> compila apenas o Android APK e envia
+#   .\publish.ps1 -OnlyDesktop              -> compila apenas o Desktop EXE e envia
+#   .\publish.ps1 -NoUpload                 -> compila localmente sem enviar ao servidor
+#   .\publish.ps1 -Notes "Novidades..."     -> adiciona notas da versão no manifesto
+param(
+  [string]$Server = "https://beatsync.brunodev.com.br/dl",
+  [string]$Notes = "",
+  [switch]$NoUpload,
+  [switch]$SkipBuild,
+  [switch]$OnlyAndroid,
+  [switch]$OnlyDesktop
+)
+
+$ErrorActionPreference = 'Stop'
+$root = $PSScriptRoot
+$version = Get-Date -Format 'yyyyMMddHHmm'
+$vName = Get-Date -Format 'yyyy.MM.dd.HHmm'
+$vCode = [long]([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() / 60) - 29000000
+$dist = Join-Path $root 'dist'
+New-Item -ItemType Directory -Force $dist | Out-Null
+
+Write-Host "=== BeatSync Publish — Versão $vName (code $vCode / PC $version) ===" -ForegroundColor Green
+
+$buildDesktop = (-not $SkipBuild) -and (-not $OnlyAndroid)
+$buildAndroid = (-not $SkipBuild) -and (-not $OnlyDesktop)
+
+# 1. Atualiza versão do Desktop em core/version.py (quando for compilar o Desktop)
+$verPy = Join-Path $root 'core\version.py'
+if ($buildDesktop) {
+  [IO.File]::WriteAllText($verPy, "`"`"`"Versão atual do BeatSync Desktop (atualizada por publish.ps1).`"`"`"`n`nAPP_VERSION = `"$version`"`n")
+} elseif (Test-Path $verPy) {
+  $m = [regex]::Match((Get-Content $verPy -Raw), 'APP_VERSION\s*=\s*"([^"]+)"')
+  if ($m.Success) { $version = $m.Groups[1].Value }
+}
+
+# 2. Compila BeatSync.exe (Windows Desktop)
+$exePath = Join-Path $dist 'BeatSync\BeatSync.exe'
+if ($buildDesktop) {
+  Write-Host "[1/3] Compilando BeatSync.exe..." -ForegroundColor Cyan
+  Stop-Process -Name BeatSync -Force -ErrorAction SilentlyContinue
+  Start-Sleep -Milliseconds 300
+  Remove-Item (Join-Path $dist 'BeatSync') -Recurse -Force -ErrorAction SilentlyContinue
+  pyinstaller --noconfirm (Join-Path $root 'spotdl-gui.spec')
+  if ($LASTEXITCODE -ne 0) { throw 'PyInstaller falhou' }
+} else {
+  Write-Host "[1/3] Pulando build Desktop (usando BeatSync.exe existente)..." -ForegroundColor Yellow
+}
+if (-not (Test-Path $exePath)) { throw "BeatSync.exe não encontrado em $exePath" }
+Copy-Item $exePath (Join-Path $dist 'BeatSync.exe') -Force
+
+# 3. Compila BeatSync-Android.apk (arm64-v8a Debug sem R8)
+$apkPath = Join-Path $dist 'BeatSync-Android.apk'
+if ($buildAndroid) {
+  Write-Host "[2/3] Compilando BeatSync-Android.apk..." -ForegroundColor Cyan
+  Push-Location (Join-Path $root 'beatsync-android')
+  try {
+    .\gradlew.bat --stop | Out-Null
+    Remove-Item 'app\build\intermediates\packaged_res','app\build\intermediates\merged_res_blame_folder','app\build\intermediates\merged_res','app\build\intermediates\incremental' -Recurse -Force -ErrorAction SilentlyContinue
+    .\gradlew.bat assembleDebug --no-daemon --no-configuration-cache "-PvCode=$vCode" "-PvName=$vName"
+    if ($LASTEXITCODE -ne 0) { throw 'Gradle falhou' }
+  } finally { Pop-Location }
+  Copy-Item (Join-Path $root 'beatsync-android\app\build\outputs\apk\debug\app-debug.apk') $apkPath -Force
+} else {
+  Write-Host "[2/3] Pulando build Android (usando BeatSync-Android.apk existente)..." -ForegroundColor Yellow
+}
+if (-not (Test-Path $apkPath)) { throw "BeatSync-Android.apk não encontrado em $apkPath" }
+
+# 4. Calcula SHA-256 e gera dist\beatsync-version.json (UTF-8 sem BOM)
+Write-Host "[3/3] Gerando beatsync-version.json com SHA-256..." -ForegroundColor Cyan
+$exeHash = (Get-FileHash $exePath -Algorithm SHA256).Hash.ToLower()
+$apkHash = (Get-FileHash $apkPath -Algorithm SHA256).Hash.ToLower()
+
+$androidInfo = [ordered]@{
+  versionCode = $vCode
+  versionName = $vName
+  version     = $vName
+  sha256      = $apkHash
+  file        = 'BeatSync-Android.apk'
+  notes       = $Notes
+}
+$manifest = [ordered]@{
+  updatedAt = (Get-Date -Format 'dd/MM/yyyy HH:mm')
+  desktop = [ordered]@{
+    version = $version
+    sha256  = $exeHash
+    file    = 'BeatSync.exe'
+    notes   = $Notes
+  }
+  android = $androidInfo
+  app     = $androidInfo
+}
+$manifestPath = Join-Path $dist 'beatsync-version.json'
+[IO.File]::WriteAllText($manifestPath, ($manifest | ConvertTo-Json -Depth 4))
+
+Write-Host "Manifesto gerado: $manifestPath" -ForegroundColor Green
+Write-Host "  Desktop SHA-256: $exeHash"
+Write-Host "  Android SHA-256: $apkHash"
+
+# 5. Upload via HTTP PUT (igual DeskRemote) salvo se -NoUpload for passado
+if (-not $NoUpload -and $Server.Trim().Length -gt 0) {
+  $srv = $Server.Trim().TrimEnd('/')
+  $tokenFile = Join-Path $root 'keys\UPDATE_TOKEN.txt'
+  $hdr = Join-Path $dist '.auth'
+  try {
+    $curlAuth = @()
+    if (Test-Path $tokenFile) {
+      $tok = (Get-Content $tokenFile -Raw).Trim()
+      "Authorization: Bearer $tok" | Set-Content $hdr -Encoding ascii -NoNewline
+      $curlAuth = @('-H', "@$hdr")
+    }
+    foreach ($name in 'BeatSync.exe', 'BeatSync-Android.apk', 'beatsync-version.json') {
+      $code = & curl.exe -s -o NUL -w '%{http_code}' -X PUT @curlAuth --data-binary "@$(Join-Path $dist $name)" "$srv/$name"
+      if ($code -ne '200' -and $code -ne '201' -and $code -ne '204') {
+        throw "Upload de $name falhou (HTTP $code)"
+      }
+      Write-Host "  enviado: $name (HTTP $code)" -ForegroundColor Green
+    }
+  } finally {
+    Remove-Item $hdr -ErrorAction SilentlyContinue
+  }
+}
+
+Write-Host "Pronto! BeatSync PC $version e Android $vName ($vCode) gerados." -ForegroundColor Green

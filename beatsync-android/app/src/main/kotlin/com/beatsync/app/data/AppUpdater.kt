@@ -1,0 +1,180 @@
+package com.beatsync.app.data
+
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.core.content.FileProvider
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONObject
+import java.io.File
+import java.security.MessageDigest
+import java.util.concurrent.TimeUnit
+
+/**
+ * Atualização automática do BeatSync Android (mesma arquitetura segura com SHA-256 do DeskRemote).
+ *
+ * Espera em `<baseUrl>/beatsync-version.json`:
+ * {
+ *   "desktop": { "version": "202612211900", "sha256": "...", "file": "BeatSync.exe" },
+ *   "app":     { "versionCode": 2, "version": "2026.12.21.1900", "sha256": "...", "file": "BeatSync-Android.apk", "notes": "..." }
+ * }
+ */
+object AppUpdater {
+
+    data class Release(
+        val versionCode: Long,
+        val versionName: String,
+        val sha256: String,
+        val fileName: String = "BeatSync-Android.apk",
+        val notes: String = "",
+    )
+
+    private val http = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(120, TimeUnit.SECONDS)
+        .build()
+
+    fun normalizeBaseUrl(raw: String): String {
+        val trimmed = raw.trim().trimEnd('/')
+        if (trimmed.isBlank()) return ""
+        return trimmed
+            .replaceFirst("wss://", "https://")
+            .replaceFirst("ws://", "http://")
+            .let { if (it.startsWith("http://") || it.startsWith("https://")) it else "https://$it" }
+    }
+
+    fun installedVersionCode(ctx: Context): Long {
+        val pi = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) pi.longVersionCode else @Suppress("DEPRECATION") pi.versionCode.toLong()
+    }
+
+    fun installedVersionName(ctx: Context): String {
+        return runCatching {
+            ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "1.0.0"
+        }.getOrDefault("1.0.0")
+    }
+
+    private fun buildRequest(url: String, token: String): Request {
+        val b = Request.Builder().url(url)
+        val cleanTok = token.trim()
+        if (cleanTok.isNotEmpty()) {
+            b.header("Authorization", "Bearer $cleanTok")
+        }
+        return b.build()
+    }
+
+    /**
+     * Consulta `<baseUrl>/beatsync-version.json` (ou a própria URL se terminar em `.json`).
+     * Retorna `Release` apenas se `versionCode > installedVersionCode`.
+     */
+    fun check(ctx: Context, serverUrl: String, token: String): Pair<Release?, String?> {
+        val base = normalizeBaseUrl(serverUrl)
+        if (base.isBlank()) return null to "Configure a URL do servidor de atualizações."
+        val manifestUrl = if (base.endsWith(".json", ignoreCase = true)) base else "$base/beatsync-version.json"
+        return runCatching {
+            http.newCall(buildRequest(manifestUrl, token)).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    return@runCatching null to "Servidor respondeu HTTP ${resp.code}"
+                }
+                val raw = resp.body?.string().orEmpty()
+                val appObj = JSONObject(raw).optJSONObject("app")
+                    ?: return@runCatching null to "Manifesto sem bloco 'app'."
+                val rel = Release(
+                    versionCode = appObj.optLong("versionCode", 0L),
+                    versionName = appObj.optString("version", ""),
+                    sha256 = appObj.optString("sha256", ""),
+                    fileName = appObj.optString("file", "BeatSync-Android.apk").ifBlank { "BeatSync-Android.apk" },
+                    notes = appObj.optString("notes", ""),
+                )
+                val curCode = installedVersionCode(ctx)
+                if (rel.versionCode > curCode && rel.sha256.isNotBlank()) {
+                    rel to null
+                } else {
+                    null to null
+                }
+            }
+        }.getOrElse { e ->
+            null to (e.message ?: "Falha de conexão")
+        }
+    }
+
+    /**
+     * Baixa o APK para `cacheDir/updates/`, valida SHA-256 e abre o instalador nativo via FileProvider.
+     */
+    fun downloadAndInstall(
+        activity: Activity,
+        serverUrl: String,
+        token: String,
+        rel: Release,
+        onProgress: (Int) -> Unit,
+        onError: (String) -> Unit,
+    ) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !activity.packageManager.canRequestPackageInstalls()) {
+            runCatching {
+                activity.startActivity(
+                    Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:${activity.packageName}"),
+                    )
+                )
+            }
+            onError("Permita 'Instalar apps desconhecidos' para o BeatSync e toque em Atualizar novamente.")
+            return
+        }
+
+        val base = normalizeBaseUrl(serverUrl)
+        val baseDir = if (base.endsWith(".json", ignoreCase = true)) base.substringBeforeLast('/') else base
+        val apkUrl = if (rel.fileName.startsWith("http")) rel.fileName else "$baseDir/${rel.fileName}"
+
+        try {
+            val dir = File(activity.cacheDir, "updates").apply { mkdirs() }
+            val file = File(dir, "BeatSync-Update.apk")
+            http.newCall(buildRequest(apkUrl, token)).execute().use { resp ->
+                if (!resp.isSuccessful) error("Servidor respondeu HTTP ${resp.code}")
+                val body = resp.body ?: error("Resposta vazia")
+                val total = body.contentLength()
+                val md = MessageDigest.getInstance("SHA-256")
+                body.byteStream().use { inp ->
+                    file.outputStream().use { out ->
+                        val buf = ByteArray(64 * 1024)
+                        var got = 0L
+                        var lastPct = -1
+                        while (true) {
+                            val n = inp.read(buf)
+                            if (n < 0) break
+                            out.write(buf, 0, n)
+                            md.update(buf, 0, n)
+                            got += n
+                            if (total > 0) {
+                                val pct = ((got * 100L) / total).toInt().coerceIn(0, 100)
+                                if (pct != lastPct) {
+                                    lastPct = pct
+                                    onProgress(pct)
+                                }
+                            }
+                        }
+                    }
+                }
+                val hex = md.digest().joinToString("") { "%02x".format(it) }
+                if (!hex.equals(rel.sha256, ignoreCase = true)) {
+                    runCatching { file.delete() }
+                    error("SHA-256 não confere! Download corrompido ou alterado.")
+                }
+            }
+            val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.files", file)
+            activity.runOnUiThread {
+                val installIntent = Intent(Intent.ACTION_VIEW)
+                    .setDataAndType(uri, "application/vnd.android.package-archive")
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                activity.startActivity(installIntent)
+            }
+        } catch (e: Exception) {
+            onError(e.message ?: "Falha ao baixar atualização.")
+        }
+    }
+}

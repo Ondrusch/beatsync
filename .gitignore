@@ -1,0 +1,37 @@
+# Segredos, tokens e configurações locais do usuário
+keys/
+settings.json
+history.json
+saved_playlists.json
+cookies*.txt
+*.keystore
+*.jks
+.env
+
+# Python / PyInstaller
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+build/
+dist/
+test_out/
+*.exe
+*.spec.bak
+
+# Android / Gradle
+beatsync-android/.gradle/
+beatsync-android/.idea/
+beatsync-android/build/
+beatsync-android/app/build/
+beatsync-android/local.properties
+beatsync-android/*.iml
+beatsync-android/app/*.iml
+*.apk
+*.aab
+
+# IDE / Sistema
+.vscode/
+.DS_Store
+Thumbs.db

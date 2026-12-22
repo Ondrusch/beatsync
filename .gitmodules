@@ -1,0 +1,3 @@
+[submodule "ota-server"]
+	path = ota-server
+	url = https://github.com/Ondrusch/beatsync-ota.git
