@@ -35,6 +35,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Close
@@ -102,17 +103,22 @@ import com.beatsync.app.ui.theme.SpotifyGreen
 import com.beatsync.app.ui.theme.TextMuted
 import com.beatsync.app.ui.theme.TextPrimary
 
-private data class GenreCardSpec(val title: String, val query: String, val c1: Color, val c2: Color)
+private data class GenreCardSpec(
+    val title: String,
+    val subtitle: String,
+    val query: String,
+    val accent: Color,
+)
 
 private val QUICK_GENRES = listOf(
-    GenreCardSpec("Sertanejo 2026", "Sertanejo 2026", Color(0xFF1DB954), Color(0xFF0E5A28)),
-    GenreCardSpec("Modão Raiz", "Modão Sertanejo Raiz", Color(0xFFD97706), Color(0xFF78350F)),
-    GenreCardSpec("Pagode & Samba", "Pagode 2026", Color(0xFFE11D48), Color(0xFF881337)),
-    GenreCardSpec("Funk Hits", "Funk 2026", Color(0xFF9333EA), Color(0xFF4C1D95)),
-    GenreCardSpec("Pop Brasil", "Pop Brasil 2026", Color(0xFF0284C7), Color(0xFF0C4A6E)),
-    GenreCardSpec("Eletrônica", "Eletronica 2026", Color(0xFF0D9488), Color(0xFF134E4A)),
-    GenreCardSpec("Rock Clássico", "Rock Classico", Color(0xFFDC2626), Color(0xFF7F1D1D)),
-    GenreCardSpec("Gospel", "Louvor Gospel 2026", Color(0xFF2563EB), Color(0xFF1E3A8A)),
+    GenreCardSpec("Sertanejo 2026", "Lançamentos & Ao Vivo", "Sertanejo 2026", Color(0xFF1DB954)),
+    GenreCardSpec("Modão Raiz", "Viola & Clássicos", "Modão Sertanejo Raiz", Color(0xFFD97706)),
+    GenreCardSpec("Pagode & Samba", "Roda & Churrasco", "Pagode 2026", Color(0xFFE11D48)),
+    GenreCardSpec("Funk Hits", "Baile & Mandelão", "Funk 2026", Color(0xFFA855F7)),
+    GenreCardSpec("Pop Brasil", "Hits Nacionais", "Pop Brasil 2026", Color(0xFF38BDF8)),
+    GenreCardSpec("Eletrônica", "Club & House", "Eletronica 2026", Color(0xFF14B8A6)),
+    GenreCardSpec("Rock Clássico", "Guitarras & Hinos", "Rock Classico", Color(0xFFEF4444)),
+    GenreCardSpec("Gospel", "Louvor & Adoração", "Louvor Gospel 2026", Color(0xFF60A5FA)),
 )
 
 @Composable
@@ -807,22 +813,66 @@ fun ExploreCatalogScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             pair.forEach { g ->
-                                Box(
+                                Surface(
+                                    onClick = { submit(g.query) },
+                                    color = BgCard,
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, BorderSubtle),
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(82.dp)
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(Brush.linearGradient(listOf(g.c1, g.c2)))
-                                        .clickable { submit(g.query) }
-                                        .padding(14.dp),
-                                    contentAlignment = Alignment.BottomStart,
+                                        .height(66.dp),
                                 ) {
-                                    Text(
-                                        g.title,
-                                        color = Color.White,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        fontSize = 15.sp,
-                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .background(
+                                                Brush.horizontalGradient(
+                                                    listOf(g.accent.copy(alpha = 0.11f), Color.Transparent),
+                                                ),
+                                            ),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .padding(start = 10.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .width(3.dp)
+                                                    .height(32.dp)
+                                                    .clip(RoundedCornerShape(2.dp))
+                                                    .background(g.accent),
+                                            )
+                                            Column(
+                                                modifier = Modifier.weight(1f),
+                                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                            ) {
+                                                Text(
+                                                    g.title,
+                                                    color = TextPrimary,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 13.5.sp,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                Text(
+                                                    g.subtitle,
+                                                    color = TextMuted,
+                                                    fontSize = 10.5.sp,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                            Icon(
+                                                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                                contentDescription = null,
+                                                tint = TextMuted.copy(alpha = 0.65f),
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }

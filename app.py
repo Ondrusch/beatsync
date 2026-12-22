@@ -2200,29 +2200,54 @@ class SpotdlGUI(ctk.CTk):
                 grid.grid_columnconfigure(c, weight=1, uniform="genre")
 
             genres = [
-                ("Sertanejo 2026", "Sertanejo 2026", "#16803C"),
-                ("Modão Raiz", "Modão Sertanejo Raiz", "#B45309"),
-                ("Pagode & Samba", "Pagode 2026", "#BE123C"),
-                ("Funk Hits", "Funk 2026", "#7E22CE"),
-                ("Pop Brasil", "Pop Brasil 2026", "#0369A1"),
-                ("Eletrônica", "Eletronica 2026", "#0F766E"),
-                ("Rock Clássico", "Rock Classico", "#B91C1C"),
-                ("Gospel", "Louvor Gospel 2026", "#1D4ED8"),
+                ("Sertanejo 2026", "Lançamentos & Ao Vivo", "Sertanejo 2026", "#1DB954"),
+                ("Modão Raiz", "Viola & Clássicos", "Modão Sertanejo Raiz", "#D97706"),
+                ("Pagode & Samba", "Roda & Churrasco", "Pagode 2026", "#E11D48"),
+                ("Funk Hits", "Baile & Mandelão", "Funk 2026", "#A855F7"),
+                ("Pop Brasil", "Hits Nacionais", "Pop Brasil 2026", "#38BDF8"),
+                ("Eletrônica", "Club & House", "Eletronica 2026", "#14B8A6"),
+                ("Rock Clássico", "Guitarras & Hinos", "Rock Classico", "#EF4444"),
+                ("Gospel", "Louvor & Adoração", "Louvor Gospel 2026", "#60A5FA"),
             ]
-            for i, (label, q_val, bg_hex) in enumerate(genres):
+            for i, (label, subtitle, q_val, accent_hex) in enumerate(genres):
                 r_idx, c_idx = divmod(i, 4)
-                card = ctk.CTkButton(
+                card = ctk.CTkFrame(
                     grid,
-                    text=label,
-                    height=80,
+                    fg_color=BG_CARD,
                     corner_radius=12,
-                    fg_color=bg_hex,
-                    hover_color=SPOTIFY_GREEN,
-                    text_color="#FFFFFF",
-                    font=ctk.CTkFont(size=14, weight="bold"),
-                    command=lambda q=q_val: self._run_catalog_search(q),
+                    border_width=1,
+                    border_color=BORDER_SUBTLE,
+                    height=68,
+                    cursor="hand2",
                 )
                 card.grid(row=r_idx, column=c_idx, sticky="ew", padx=6, pady=6)
+                card.grid_propagate(False)
+                card.grid_columnconfigure(1, weight=1)
+                card.grid_rowconfigure(0, weight=1)
+
+                accent_bar = ctk.CTkFrame(card, width=4, height=34, corner_radius=2, fg_color=accent_hex)
+                accent_bar.grid(row=0, column=0, padx=(12, 10), pady=16, sticky="ns")
+
+                txt_box = ctk.CTkFrame(card, fg_color="transparent")
+                txt_box.grid(row=0, column=1, sticky="ew", padx=(0, 10))
+                t_lbl = ctk.CTkLabel(
+                    txt_box, text=label, anchor="w",
+                    font=ctk.CTkFont(size=13, weight="bold"), text_color=TEXT_PRIMARY,
+                )
+                t_lbl.grid(row=0, column=0, sticky="w")
+                s_lbl = ctk.CTkLabel(
+                    txt_box, text=subtitle, anchor="w",
+                    font=ctk.CTkFont(size=10), text_color=TEXT_MUTED,
+                )
+                s_lbl.grid(row=1, column=0, sticky="w")
+
+                def _bind_genre_click(widget, q=q_val, frame=card, acc=accent_hex):
+                    widget.bind("<Button-1>", lambda _e, qq=q: self._run_catalog_search(qq))
+                    widget.bind("<Enter>", lambda _e, f=frame, a=acc: f.configure(fg_color=BG_CARD_ALT, border_color=a))
+                    widget.bind("<Leave>", lambda _e, f=frame: f.configure(fg_color=BG_CARD, border_color=BORDER_SUBTLE))
+
+                for w_item in (card, accent_bar, txt_box, t_lbl, s_lbl):
+                    _bind_genre_click(w_item)
             return
 
         active_tab = self._catalog_filter.get()
