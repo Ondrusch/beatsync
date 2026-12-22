@@ -176,15 +176,41 @@ if (-not $NoUpload -and $Server.Trim().Length -gt 0) {
       $uploadFiles += 'BeatSync-Android.apk'
     }
     $uploadFiles += 'beatsync-version.json'
+    $chunkSize = 20 * 1024 * 1024  # 20 MB por parte (evita HTTP 499 / timeout do proxy em arquivos grandes)
     foreach ($name in $uploadFiles) {
       $fullPath = Join-Path $dist $name
-      $mb = [math]::Round((Get-Item $fullPath).Length / 1MB, 1)
-      Write-Host "  enviando $name ($mb MB)..." -ForegroundColor Cyan
-      $code = & curl.exe -sS -o NUL -w '%{http_code}' -H "Expect:" @curlAuth -T "$fullPath" "$srv/$name"
-      if ($code -ne '200' -and $code -ne '201' -and $code -ne '204') {
-        throw "Upload de $name falhou (HTTP $code)"
+      $fileLen = (Get-Item $fullPath).Length
+      $mb = [math]::Round($fileLen / 1MB, 1)
+      if ($fileLen -le (25 * 1024 * 1024)) {
+        Write-Host "  enviando $name ($mb MB)..." -ForegroundColor Cyan
+        $code = & curl.exe -sS -o NUL -w '%{http_code}' -H "Expect:" @curlAuth -T "$fullPath" "$srv/$name"
+        if ($code -ne '200' -and $code -ne '201' -and $code -ne '204') {
+          throw "Upload de $name falhou (HTTP $code)"
+        }
+        Write-Host "  enviado: $name (HTTP $code)" -ForegroundColor Green
+      } else {
+        $totalChunks = [int][math]::Ceiling($fileLen / [double]$chunkSize)
+        Write-Host "  enviando $name ($mb MB em $totalChunks partes de 20 MB)..." -ForegroundColor Cyan
+        $tmpChunk = Join-Path $dist '.chunk.tmp'
+        $fs = [IO.File]::OpenRead($fullPath)
+        try {
+          $buf = New-Object byte[] $chunkSize
+          for ($ci = 0; $ci -lt $totalChunks; $ci++) {
+            $read = $fs.Read($buf, 0, $chunkSize)
+            $outFs = [IO.File]::Create($tmpChunk)
+            try { $outFs.Write($buf, 0, $read) } finally { $outFs.Dispose() }
+            $code = & curl.exe -sS -o NUL -w '%{http_code}' -H "Expect:" @curlAuth -T "$tmpChunk" "$srv/$name`?chunk=$ci&total=$totalChunks"
+            if ($code -ne '200' -and $code -ne '201' -and $code -ne '204') {
+              throw "Upload de $name parte $($ci + 1)/$totalChunks falhou (HTTP $code)"
+            }
+            Write-Host "    parte $($ci + 1)/$totalChunks OK" -ForegroundColor DarkGreen
+          }
+        } finally {
+          $fs.Dispose()
+          Remove-Item $tmpChunk -Force -ErrorAction SilentlyContinue
+        }
+        Write-Host "  enviado: $name ($totalChunks partes)" -ForegroundColor Green
       }
-      Write-Host "  enviado: $name (HTTP $code)" -ForegroundColor Green
     }
   } finally {
     Remove-Item $hdr -ErrorAction SilentlyContinue
