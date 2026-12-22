@@ -191,23 +191,27 @@ if (-not $NoUpload -and $Server.Trim().Length -gt 0) {
       } else {
         $totalChunks = [int][math]::Ceiling($fileLen / [double]$chunkSize)
         Write-Host "  enviando $name ($mb MB em $totalChunks partes de 20 MB)..." -ForegroundColor Cyan
-        $tmpChunk = Join-Path $dist '.chunk.tmp'
         $fs = [IO.File]::OpenRead($fullPath)
         try {
           $buf = New-Object byte[] $chunkSize
           for ($ci = 0; $ci -lt $totalChunks; $ci++) {
+            $tmpChunk = Join-Path $dist ".chunk_${ci}.tmp"
             $read = $fs.Read($buf, 0, $chunkSize)
             $outFs = [IO.File]::Create($tmpChunk)
             try { $outFs.Write($buf, 0, $read) } finally { $outFs.Dispose() }
-            $code = & curl.exe -sS -o NUL -w '%{http_code}' -H "Expect:" @curlAuth -T "$tmpChunk" "$srv/$name`?chunk=$ci&total=$totalChunks"
-            if ($code -ne '200' -and $code -ne '201' -and $code -ne '204') {
-              throw "Upload de $name parte $($ci + 1)/$totalChunks falhou (HTTP $code)"
+            try {
+              $code = & curl.exe -sS -o NUL -w '%{http_code}' -H "Expect:" @curlAuth -T "$tmpChunk" "$srv/$name`?chunk=$ci&total=$totalChunks"
+              if ($code -ne '200' -and $code -ne '201' -and $code -ne '204') {
+                throw "Upload de $name parte $($ci + 1)/$totalChunks falhou (HTTP $code)"
+              }
+              Write-Host "    parte $($ci + 1)/$totalChunks OK" -ForegroundColor DarkGreen
+            } finally {
+              Remove-Item $tmpChunk -Force -ErrorAction SilentlyContinue
             }
-            Write-Host "    parte $($ci + 1)/$totalChunks OK" -ForegroundColor DarkGreen
           }
         } finally {
           $fs.Dispose()
-          Remove-Item $tmpChunk -Force -ErrorAction SilentlyContinue
+          Get-ChildItem $dist -Filter '.chunk*.tmp' -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
         }
         Write-Host "  enviado: $name ($totalChunks partes)" -ForegroundColor Green
       }
