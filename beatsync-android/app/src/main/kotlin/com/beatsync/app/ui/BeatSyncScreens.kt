@@ -422,7 +422,7 @@ fun BeatSyncRoot(viewModel: BeatSyncViewModel) {
                         },
                         text = {
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                val installedVer = AppUpdater.installedVersionName(context)
+                                val installedVer = AppUpdater.installedVersionName(act)
                                 Surface(color = BgCardAlt, shape = RoundedCornerShape(10.dp), border = BorderStroke(1.dp, BorderSubtle)) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
