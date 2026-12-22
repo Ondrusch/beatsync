@@ -3434,8 +3434,10 @@ class SpotdlGUI(ctk.CTk):
             sp_grid, textvariable=self._spotify_client_secret, placeholder_text="Cole o Spotify Client Secret",
             show="•", fg_color=BG_CARD_ALT, border_color=BORDER_SUBTLE,
         ).grid(row=1, column=1, sticky="ew", pady=3)
+        sp_btns = ctk.CTkFrame(sp_body, fg_color="transparent")
+        sp_btns.grid(row=2, column=0, sticky="w", pady=(8, 0))
         ctk.CTkButton(
-            sp_body,
+            sp_btns,
             text="Testar e Salvar Credenciais Spotify",
             height=30,
             corner_radius=8,
@@ -3444,7 +3446,19 @@ class SpotdlGUI(ctk.CTk):
             text_color="#000000",
             font=ctk.CTkFont(size=11, weight="bold"),
             command=self._test_spotify_api_credentials,
-        ).grid(row=2, column=0, sticky="w", pady=(8, 0))
+        ).grid(row=0, column=0, padx=(0, 8))
+        ctk.CTkButton(
+            sp_btns,
+            text="Como criar? (Tutorial)",
+            height=30,
+            corner_radius=8,
+            fg_color="transparent",
+            border_width=1,
+            border_color=BORDER_SUBTLE,
+            text_color=TEXT_PRIMARY,
+            font=ctk.CTkFont(size=11, weight="bold"),
+            command=self._open_spotify_api_tutorial_modal,
+        ).grid(row=0, column=1)
 
         ota_sec = self._section(
             scroll,
@@ -3658,6 +3672,58 @@ class SpotdlGUI(ctk.CTk):
             self.after(0, lambda: self._show_toast(msg, tone="ok" if ok else "error"))
 
         threading.Thread(target=_bg, daemon=True).start()
+
+    def _open_spotify_api_tutorial_modal(self) -> None:
+        win = ctk.CTkToplevel(self)
+        win.title("Tutorial — Criar App no Spotify Developer")
+        win.geometry("540x420")
+        win.resizable(False, False)
+        win.configure(fg_color=BG_MAIN)
+        win.transient(self)
+        win.grab_set()
+
+        card = ctk.CTkFrame(win, fg_color=BG_CARD, corner_radius=14, border_width=1, border_color=BORDER_SUBTLE)
+        card.pack(fill="both", expand=True, padx=16, pady=16)
+
+        ctk.CTkLabel(
+            card, text="Tutorial rápido (grátis · 1 minuto)",
+            font=ctk.CTkFont(size=11, weight="bold"), text_color=SPOTIFY_GREEN, anchor="w",
+        ).pack(fill="x", padx=18, pady=(16, 2))
+        ctk.CTkLabel(
+            card, text="Como criar Client ID e Client Secret no Spotify",
+            font=ctk.CTkFont(size=16, weight="bold"), text_color=TEXT_PRIMARY, anchor="w",
+        ).pack(fill="x", padx=18, pady=(0, 12))
+
+        steps_text = (
+            "1. Acesse https://developer.spotify.com/dashboard e entre com sua conta Spotify (gratuita ou Premium).\n\n"
+            "2. Clique em 'Create app' e preencha:\n"
+            "   • App name: BeatSync\n"
+            "   • App description: Busca de catálogo musical\n"
+            "   • Redirect URIs: http://127.0.0.1:8888/callback (clique em Add)\n"
+            "   • Em APIs/SDKs, marque a opção 'Web API'\n\n"
+            "3. Aceite os termos e clique em 'Save'.\n\n"
+            "4. Clique em 'Settings' no app criado, copie o Client ID e clique em 'View client secret' para copiar o Client Secret.\n\n"
+            "5. Cole ambos aqui no BeatSync e clique em 'Testar e Salvar'."
+        )
+        ctk.CTkLabel(
+            card, text=steps_text, font=ctk.CTkFont(size=12), text_color=TEXT_MUTED,
+            justify="left", anchor="w", wraplength=470,
+        ).pack(fill="both", expand=True, padx=18, pady=(0, 14))
+
+        btn_row = ctk.CTkFrame(card, fg_color="transparent")
+        btn_row.pack(fill="x", padx=18, pady=(0, 16))
+        ctk.CTkButton(
+            btn_row, text="Abrir Spotify Developer", height=34, corner_radius=8,
+            fg_color=SPOTIFY_GREEN, hover_color=SPOTIFY_GREEN_HOVER,
+            text_color="#000000", font=ctk.CTkFont(size=12, weight="bold"),
+            command=lambda: open_url_safe("https://developer.spotify.com/dashboard"),
+        ).pack(side="left")
+        ctk.CTkButton(
+            btn_row, text="Fechar", height=34, width=90, corner_radius=8,
+            fg_color="transparent", border_width=1, border_color=BORDER_SUBTLE,
+            text_color=TEXT_MUTED, font=ctk.CTkFont(size=12),
+            command=win.destroy,
+        ).pack(side="right")
 
     def _apply_settings(self) -> None:
         self._persist_settings()

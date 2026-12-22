@@ -3933,7 +3933,7 @@ private fun SettingsScreen(viewModel: BeatSyncViewModel, state: BeatSyncUiState)
             }
         }
 
-        // API Oficial do Spotify (Opcional)
+        // API Oficial do Spotify (Credenciais Personalizadas — Opcional)
         Card(
             colors = CardDefaults.cardColors(containerColor = BgCard),
             border = BorderStroke(1.dp, BorderSubtle),
@@ -3942,14 +3942,31 @@ private fun SettingsScreen(viewModel: BeatSyncViewModel, state: BeatSyncUiState)
         ) {
             var spId by remember(s.spotifyClientId) { mutableStateOf(s.spotifyClientId) }
             var spSecret by remember(s.spotifyClientSecret) { mutableStateOf(s.spotifyClientSecret) }
+            var showSpotifyTutorial by remember { mutableStateOf(false) }
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("API Oficial do Spotify (Opcional)", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text("API Oficial do Spotify", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    TextButton(
+                        onClick = { showSpotifyTutorial = true },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    ) {
+                        Text("Como criar?", color = SpotifyGreen, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
                 Text(
-                    "Ative para habilitar busca nativa de Playlists, Álbuns e Músicas do Spotify na tela Explorar.",
-                    color = TextMuted,
+                    if (state.spotifyProxyAvailable) {
+                        "Proxy do servidor ativo (já funciona sem configurar). Ative abaixo apenas se quiser usar seu próprio Client ID e Secret."
+                    } else {
+                        "Opcional: informe seu Client ID e Client Secret do Spotify Developer para busca nativa no catálogo."
+                    },
+                    color = if (state.spotifyProxyAvailable) SpotifyGreen else TextMuted,
                     fontSize = 11.5.sp,
                 )
-                SettingSwitch("Ativar busca nativa no Spotify (API)", s.spotifyApiEnabled) { v ->
+                SettingSwitch("Usar credenciais próprias do Spotify", s.spotifyApiEnabled) { v ->
                     viewModel.updateSettings { it.copy(spotifyApiEnabled = v) }
                 }
                 if (s.spotifyApiEnabled) {
@@ -3982,6 +3999,57 @@ private fun SettingsScreen(viewModel: BeatSyncViewModel, state: BeatSyncUiState)
                         Text("Testar e Salvar Credenciais Spotify", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                     }
                 }
+            }
+
+            if (showSpotifyTutorial) {
+                AlertDialog(
+                    onDismissRequest = { showSpotifyTutorial = false },
+                    containerColor = BgCard,
+                    title = {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("Tutorial rápido (1 min)", color = SpotifyGreen, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                            Text("Criar App no Spotify Developer", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+                        }
+                    },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                "1. Acesse developer.spotify.com/dashboard e entre com sua conta Spotify (gratuita ou Premium).\n\n" +
+                                    "2. Toque em 'Create app' e preencha:\n" +
+                                    "   • App name: BeatSync\n" +
+                                    "   • Redirect URIs: http://127.0.0.1:8888/callback (toque em Add)\n" +
+                                    "   • Marque a opção 'Web API'\n\n" +
+                                    "3. Aceite os termos e toque em 'Save'.\n\n" +
+                                    "4. Abra 'Settings' no app criado, copie o Client ID e toque em 'View client secret' para copiar o Client Secret.\n\n" +
+                                    "5. Cole ambos aqui no BeatSync e toque em 'Testar e Salvar'.",
+                                color = TextMuted,
+                                fontSize = 12.sp,
+                                lineHeight = 17.sp,
+                            )
+                        }
+                    },
+                    confirmButton = {
+                        Button(
+                            onClick = {
+                                showSpotifyTutorial = false
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Intent.ACTION_VIEW, Uri.parse("https://developer.spotify.com/dashboard"))
+                                    )
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = SpotifyGreen, contentColor = Color.Black),
+                            shape = RoundedCornerShape(10.dp),
+                        ) {
+                            Text("Abrir Spotify Developer", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showSpotifyTutorial = false }) {
+                            Text("Fechar", color = TextMuted)
+                        }
+                    },
+                )
             }
         }
 

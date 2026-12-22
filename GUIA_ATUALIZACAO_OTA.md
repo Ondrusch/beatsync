@@ -104,3 +104,29 @@ Os dois apps já vêm com `https://beatsync.brunodev.com.br/dl` pré-configurado
 - **HTTP 403 no `publish.ps1`:** a variável `UPDATE_TOKEN` não está definida no Coolify.
 - **Erro de porta `8080` já alocada no Coolify:** garanta que `ota-server/docker-compose.yml` use `expose: - "8080"` e nunca `ports: - "8080:8080"`.
 - **Android não detecta atualização nova:** verifique se o build foi compilado com `-PvCode` maior que o instalado (usando `.\publish.ps1` ou `.\publish.ps1 -OnlyAndroid`).
+
+---
+
+## 7. Como Criar o App no Spotify Developer (`Client ID` e `Client Secret`)
+
+O BeatSync já busca no Spotify automaticamente pelo **Proxy Seguro** do seu servidor (`beatsync-ota`) assim que você configurar `SPOTIFY_CLIENT_ID` e `SPOTIFY_CLIENT_SECRET` no Coolify — e qualquer usuário também pode colocar suas próprias chaves personalizadas em **Configurações → API Oficial do Spotify**.
+
+### Passo a passo (grátis, leva 1 minuto):
+1. Acesse **https://developer.spotify.com/dashboard** e faça login com qualquer conta do Spotify (gratuita ou Premium).
+2. Clique no botão azul/verde **Create app**.
+3. Preencha os campos:
+   - **App name:** `BeatSync`
+   - **App description:** `Busca de catálogo musical`
+   - **Redirect URIs:** `http://127.0.0.1:8888/callback` *(clique em **Add**)*
+   - Em **Which API/SDKs are you planning to use?**, marque **Web API**.
+4. Marque a caixa de termos e clique em **Save**.
+5. Na página do app criado, clique em **Settings** (canto superior direito).
+6. Copie o **Client ID** e clique em **View client secret** para copiar o **Client Secret**.
+
+### Onde colar as chaves:
+- **No servidor Coolify (`beatsync-ota`) — libera Spotify para todos os usuários sem expor a chave:**
+  - Em **Environment Variables**, adicione `SPOTIFY_CLIENT_ID` e `SPOTIFY_CLIENT_SECRET` e clique em **Redeploy**.
+  - Confirme em `https://beatsync.brunodev.com.br/api/spotify/status` (deve retornar `{"enabled":true,"cacheMinutes":10}`).
+- **No app BeatSync (Android ou Desktop) — credencial personalizada (opcional):**
+  - Vá em **Configurações → API Oficial do Spotify**, ative o switch, cole `Client ID` e `Client Secret` e clique em **Testar e Salvar**.
+
