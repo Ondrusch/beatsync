@@ -71,6 +71,15 @@ Usa os binários **já compilados** em `dist\BeatSync\BeatSync.exe` e `dist\Beat
 .\publish.ps1 -NoUpload
 ```
 
+### Publicar binários no GitHub Releases (CDN 500 Mb/s grátis!) + Manifesto no Coolify
+1. Gere um Personal Access Token no GitHub (**Settings → Developer settings → Fine-grained tokens** com permissão **Contents: Read and write** no repo `Ondrusch/beatsync`).
+2. Salve o token em `keys\GITHUB_TOKEN.txt`.
+3. Rode:
+```powershell
+.\publish.ps1 -GitHubRelease -Notes "Novidades da versão"
+```
+Os arquivos `.zip`, `.exe` e `.apk` sobem direto para a CDN global do GitHub Releases (download em ~2 segundos!) e a página `https://beatsync.brunodev.com.br` aponta automaticamente para os links ultrarrápidos!
+
 ---
 
 ## 4. Como os Apps Atualizam (Zero Configuração)

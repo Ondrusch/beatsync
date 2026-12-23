@@ -6,6 +6,7 @@
 #   .\publish.ps1 -OnlyAndroid -Notes "Ajuste no mobile"      -> compila/envia só Android e preserva notas/versão do Desktop
 #   .\publish.ps1 -OnlyDesktop -Notes "Ajuste no PC"          -> compila/envia só Desktop e preserva notas/versão do Android
 #   .\publish.ps1 -DesktopNotes "PC..." -AndroidNotes "App.." -> notas separadas no build completo
+#   .\publish.ps1 -GitHubRelease                              -> publica binários no GitHub Releases CDN (500 Mb/s!) + manifesto no Coolify
 #   .\publish.ps1 -SkipBuild                                  -> não recompila; envia os binários já compilados em dist\
 #   .\publish.ps1 -NoUpload                                   -> compila localmente sem enviar ao servidor
 param(
@@ -13,6 +14,8 @@ param(
   [string]$Notes = "",
   [string]$DesktopNotes = "",
   [string]$AndroidNotes = "",
+  [string]$GitHubRepo = "Ondrusch/beatsync",
+  [switch]$GitHubRelease,
   [switch]$NoUpload,
   [switch]$SkipBuild,
   [switch]$OnlyAndroid,
@@ -80,8 +83,8 @@ $deskDir = Join-Path $dist 'BeatSync'
 if ((-not $OnlyAndroid) -and ($buildDesktop -or (-not (Test-Path $zipPath)))) {
   if (Test-Path $deskDir) {
     Remove-Item $zipPath -Force -ErrorAction SilentlyContinue
-    Compress-Archive -Path (Join-Path $deskDir '*') -DestinationPath $zipPath -CompressionLevel Fastest
-    Write-Host "  Pacote PC completo gerado: $zipPath" -ForegroundColor Green
+    Compress-Archive -Path (Join-Path $deskDir '*') -DestinationPath $zipPath -CompressionLevel Optimal
+    Write-Host "  Pacote PC completo gerado: $zipPath ($([math]::Round((Get-Item $zipPath).Length / 1MB, 1)) MB)" -ForegroundColor Green
   }
 }
 $manifestPath = Join-Path $dist 'beatsync-version.json'
@@ -101,8 +104,9 @@ $exeHash = (Get-FileHash $exePath -Algorithm SHA256).Hash.ToLower()
 $apkHash = (Get-FileHash $apkPath -Algorithm SHA256).Hash.ToLower()
 $exeSize = (Get-Item $exePath).Length
 $apkSize = (Get-Item $apkPath).Length
+$zipSize = if (Test-Path $zipPath) { (Get-Item $zipPath).Length } else { 0 }
 
-# Preserva versão/notas da plataforma que NÃO foi recompilada nesta execução
+# Preserva versão/notas/URLs da plataforma que NÃO foi recompilada nesta execução
 $prevDesk = if ($prevManifest) { $prevManifest.desktop } else { $null }
 $prevAnd  = if ($prevManifest) { if ($prevManifest.android) { $prevManifest.android } else { $prevManifest.app } } else { $null }
 
@@ -128,13 +132,70 @@ if (-not $buildAndroid -and $prevAnd -and $prevAnd.versionCode) {
   elseif ($prevAnd.version) { $vName = [string]$prevAnd.version }
 }
 
+# Upload opcional para GitHub Releases (CDN global 500 Mb/s grátis!)
+$ghApkUrl = if ($prevAnd -and $prevAnd.url) { [string]$prevAnd.url } else { "" }
+$ghExeUrl = if ($prevDesk -and $prevDesk.url) { [string]$prevDesk.url } else { "" }
+$ghZipUrl = if ($prevDesk -and $prevDesk.zipUrl) { [string]$prevDesk.zipUrl } else { "" }
+
+if ($GitHubRelease -and (-not $NoUpload)) {
+  $ghTokFile = Join-Path $root 'keys\GITHUB_TOKEN.txt'
+  if (-not (Test-Path $ghTokFile)) {
+    throw "Crie keys\GITHUB_TOKEN.txt com um Personal Access Token do GitHub (permissão Contents: Read & Write) para publicar no GitHub Releases."
+  }
+  $ghTok = (Get-Content $ghTokFile -Raw).Trim()
+  $tag = "v$vName"
+  $ghHeaders = @{
+    Authorization = "Bearer $ghTok"
+    Accept        = "application/vnd.github+json"
+    "User-Agent"  = "BeatSync-Publish"
+  }
+  Write-Host "[GitHub Releases] Criando release $tag em $GitHubRepo..." -ForegroundColor Cyan
+  $relBody = @{
+    tag_name   = $tag
+    name       = "BeatSync $tag"
+    body       = (@($finalDesktopNotes, $finalAndroidNotes) | Where-Object { $_ } | Select-Object -Unique) -join "`n"
+    draft      = $false
+    prerelease = $false
+  } | ConvertTo-Json
+  $relResp = Invoke-RestMethod -Method Post -Uri "https://api.github.com/repos/$GitHubRepo/releases" -Headers $ghHeaders -ContentType "application/json" -Body $relBody
+  $uploadBase = ($relResp.upload_url -replace '\{\?.*$', '')
+
+  $ghFiles = @()
+  if (-not $OnlyAndroid) {
+    if (Test-Path $zipPath) { $ghFiles += 'BeatSync-Desktop.zip' }
+    $ghFiles += 'BeatSync.exe'
+  }
+  if (-not $OnlyDesktop) { $ghFiles += 'BeatSync-Android.apk' }
+
+  foreach ($gf in $ghFiles) {
+    $fp = Join-Path $dist $gf
+    $mb = [math]::Round((Get-Item $fp).Length / 1MB, 1)
+    Write-Host "  [GitHub CDN] enviando $gf ($mb MB)..." -ForegroundColor Cyan
+    $ghHdrFile = Join-Path $dist '.gh_auth'
+    "Authorization: Bearer $ghTok" | Set-Content $ghHdrFile -Encoding ascii -NoNewline
+    try {
+      $respRaw = & curl.exe -sS -H "@$ghHdrFile" -H "Content-Type: application/octet-stream" -H "Expect:" -T "$fp" "$uploadBase`?name=$gf"
+      $assetObj = $respRaw | ConvertFrom-Json
+      if (-not $assetObj.browser_download_url) { throw "Falha no upload GitHub de ${gf}: $respRaw" }
+      $dlLink = [string]$assetObj.browser_download_url
+      if ($gf -eq 'BeatSync-Android.apk') { $ghApkUrl = $dlLink }
+      elseif ($gf -eq 'BeatSync.exe') { $ghExeUrl = $dlLink }
+      elseif ($gf -eq 'BeatSync-Desktop.zip') { $ghZipUrl = $dlLink }
+      Write-Host "  [GitHub CDN] OK: $dlLink" -ForegroundColor Green
+    } finally {
+      Remove-Item $ghHdrFile -Force -ErrorAction SilentlyContinue
+    }
+  }
+}
+
 $androidInfo = [ordered]@{
   versionCode = $vCode
   versionName = $vName
   version     = $vName
   sha256      = $apkHash
   size        = $apkSize
-  file        = 'BeatSync-Android.apk'
+  file        = if ($ghApkUrl) { $ghApkUrl } else { 'BeatSync-Android.apk' }
+  url         = $ghApkUrl
   notes       = $finalAndroidNotes
 }
 $manifest = [ordered]@{
@@ -143,7 +204,10 @@ $manifest = [ordered]@{
     version = $version
     sha256  = $exeHash
     size    = $exeSize
-    file    = 'BeatSync.exe'
+    zipSize = $zipSize
+    file    = if ($ghExeUrl) { $ghExeUrl } else { 'BeatSync.exe' }
+    url     = $ghExeUrl
+    zipUrl  = $ghZipUrl
     notes   = $finalDesktopNotes
   }
   android = $androidInfo
@@ -155,7 +219,7 @@ Write-Host "Manifesto gerado: $manifestPath" -ForegroundColor Green
 Write-Host "  Desktop v$version | SHA-256: $exeHash | Notas: $finalDesktopNotes"
 Write-Host "  Android v$vName ($vCode) | SHA-256: $apkHash | Notas: $finalAndroidNotes"
 
-# 5. Upload via HTTP PUT (envia apenas os artefatos da plataforma publicada)
+# 5. Upload via HTTP PUT no Coolify (se -GitHubRelease foi usado, sobe apenas beatsync-version.json!)
 if (-not $NoUpload -and $Server.Trim().Length -gt 0) {
   $srv = $Server.Trim().TrimEnd('/')
   $tokenFile = Join-Path $root 'keys\UPDATE_TOKEN.txt'
@@ -168,12 +232,14 @@ if (-not $NoUpload -and $Server.Trim().Length -gt 0) {
       $curlAuth = @('-H', "@$hdr")
     }
     $uploadFiles = @()
-    if (-not $OnlyAndroid) {
-      if (Test-Path $zipPath) { $uploadFiles += 'BeatSync-Desktop.zip' }
-      $uploadFiles += 'BeatSync.exe'
-    }
-    if (-not $OnlyDesktop) {
-      $uploadFiles += 'BeatSync-Android.apk'
+    if (-not $GitHubRelease) {
+      if (-not $OnlyAndroid) {
+        if (Test-Path $zipPath) { $uploadFiles += 'BeatSync-Desktop.zip' }
+        $uploadFiles += 'BeatSync.exe'
+      }
+      if (-not $OnlyDesktop) {
+        $uploadFiles += 'BeatSync-Android.apk'
+      }
     }
     $uploadFiles += 'beatsync-version.json'
     $chunkSize = 20 * 1024 * 1024  # 20 MB por parte (evita HTTP 499 / timeout do proxy em arquivos grandes)

@@ -35,19 +35,15 @@ try:
 except Exception:
     get_deno_path = None
 
-ffmpeg_bin = _find_binary("ffmpeg", get_ffmpeg_path)
+# Embutir FFmpeg (preferindo build_bins/ffmpeg.exe essentials — muito mais leve que o full build).
+# Deno (93 MB) não é embutido pois o motor nativo BeatSyncYtdl não depende dele (instalação sob demanda).
+local_ff = Path("build_bins/ffmpeg.exe")
+ffmpeg_bin = local_ff.resolve() if local_ff.is_file() else _find_binary("ffmpeg", get_ffmpeg_path)
 if ffmpeg_bin:
     binaries.append((str(ffmpeg_bin), "bin"))
     print(f"[spec] Embutindo FFmpeg: {ffmpeg_bin}")
 else:
     print("[spec] AVISO: FFmpeg nao encontrado — o app baixara automaticamente na primeira execucao.")
-
-deno_bin = _find_binary("deno", get_deno_path)
-if deno_bin:
-    binaries.append((str(deno_bin), "bin"))
-    print(f"[spec] Embutindo Deno: {deno_bin}")
-else:
-    print("[spec] AVISO: Deno nao encontrado — o app baixara automaticamente na primeira execucao.")
 
 hiddenimports = [
     "gui_settings",
@@ -57,8 +53,11 @@ hiddenimports = [
     "core.tooltip",
     "core.cover_cache",
     "core.beatsync_ytdl",
+    "core.deezer_api",
     "core.spotify_api",
     "core.ui_icons",
+    "core.updater",
+    "core.version",
     "core.web_browser",
     "core.wifi_sync",
     "core.yt_downloader",
