@@ -478,12 +478,11 @@ fun BeatSyncRoot(viewModel: BeatSyncViewModel) {
                         val hasCustomSpotify = state.settings.spotifyApiEnabled &&
                             state.settings.spotifyClientId.isNotBlank() &&
                             state.settings.spotifyClientSecret.isNotBlank()
-                        val spotifyReady = hasCustomSpotify || state.spotifyProxyAvailable
                         ExploreCatalogScreen(
                             result = state.catalogResult,
                             isLoading = state.isSearchingCatalog,
-                            catalogSource = if (spotifyReady) state.catalogSource else "ytm",
-                            spotifyApiAvailable = spotifyReady,
+                            catalogSource = if (state.catalogSource == "spotify" && !hasCustomSpotify) "ytm" else state.catalogSource,
+                            spotifyApiAvailable = hasCustomSpotify,
                             detailItem = state.catalogDetailItem,
                             detailTracks = state.catalogDetailTracks,
                             isLoadingDetail = state.isLoadingCatalogDetail,

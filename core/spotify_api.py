@@ -25,6 +25,7 @@ class SpotifyPreviewTrack:
     artist: str
     duration: int
     url: str
+    cover_url: Optional[str] = None
 
 
 _OFFICIAL_PLAYLIST_DEFS: List[Tuple[str, str, int, str, str]] = [

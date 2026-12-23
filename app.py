@@ -28,6 +28,7 @@ import requests
 from PIL import Image, ImageTk
 
 from core.beatsync_ytdl import CatalogItem, CatalogSearchResult, LOGGER, NATIVE_YTDL, extract_video_id_from_url
+from core.deezer_api import DEEZER_API, OFFICIAL_DEEZER_PLAYLISTS, fetch_deezer_songs, is_deezer_url
 from core.spotify_api import OFFICIAL_SPOTIFY_PLAYLISTS, OFFICIAL_YTM_PLAYLISTS, SPOTIFY_API
 from core.ui_icons import ui_icon
 from core.updater import DesktopRelease, check_desktop_update, download_and_apply_desktop_update
@@ -629,7 +630,7 @@ class SpotdlGUI(ctk.CTk):
             return
         if not clip or clip == self._last_clipboard_seen:
             return
-        if "open.spotify.com/" not in clip and not is_youtube_url(clip):
+        if "open.spotify.com/" not in clip and not is_youtube_url(clip) and not is_deezer_url(clip):
             return
         norm = normalize_query(clip)
         if not norm or norm == self._last_clipboard_seen:
@@ -1567,25 +1568,37 @@ class SpotdlGUI(ctk.CTk):
             text=" YT Music",
             image=ui_icon("ytmusic", 16),
             compound="left",
-            width=112,
+            width=106,
             height=38,
             corner_radius=10,
             font=ctk.CTkFont(size=12, weight="bold"),
             command=lambda: self._select_catalog_source("YouTube Music"),
         )
         self._catalog_src_ytm_btn.grid(row=0, column=0, padx=(0, 4))
+        self._catalog_src_dz_btn = ctk.CTkButton(
+            src_tabs,
+            text=" Deezer",
+            image=ui_icon("deezer", 16),
+            compound="left",
+            width=96,
+            height=38,
+            corner_radius=10,
+            font=ctk.CTkFont(size=12, weight="bold"),
+            command=lambda: self._select_catalog_source("Deezer"),
+        )
+        self._catalog_src_dz_btn.grid(row=0, column=1, padx=(0, 4))
         self._catalog_src_sp_btn = ctk.CTkButton(
             src_tabs,
             text=" Spotify",
             image=ui_icon("spotify", 16),
             compound="left",
-            width=102,
+            width=96,
             height=38,
             corner_radius=10,
             font=ctk.CTkFont(size=12, weight="bold"),
             command=lambda: self._select_catalog_source("Spotify (API)"),
         )
-        self._catalog_src_sp_btn.grid(row=0, column=1)
+        self._catalog_src_sp_btn.grid(row=0, column=2)
         self._refresh_catalog_source_buttons()
 
         self._catalog_search_btn = ctk.CTkButton(
@@ -1676,26 +1689,55 @@ class SpotdlGUI(ctk.CTk):
 
         self.after(120, lambda: self._set_catalog_filter("Tudo"))
 
+    def _has_custom_spotify_api(self) -> bool:
+        return bool(
+            self._spotify_api_enabled.get()
+            and self._spotify_client_id.get().strip()
+            and self._spotify_client_secret.get().strip()
+        )
+
     def _refresh_catalog_source_buttons(self) -> None:
-        is_sp = self._catalog_source.get() == "Spotify (API)"
+        has_sp = self._has_custom_spotify_api()
+        cur = self._catalog_source.get()
+        if cur == "Spotify (API)" and not has_sp:
+            cur = "YouTube Music"
+            self._catalog_source.set(cur)
+        is_yt = cur == "YouTube Music"
+        is_dz = cur == "Deezer"
+        is_sp = cur == "Spotify (API)"
         yt_btn = getattr(self, "_catalog_src_ytm_btn", None)
+        dz_btn = getattr(self, "_catalog_src_dz_btn", None)
         sp_btn = getattr(self, "_catalog_src_sp_btn", None)
         if yt_btn is not None:
             yt_btn.configure(
-                fg_color=("#FFE4E6", "#3D1118") if not is_sp else "transparent",
+                fg_color=("#FFE4E6", "#3D1118") if is_yt else "transparent",
                 border_width=1,
-                border_color="#FF0033" if not is_sp else BORDER_SUBTLE,
-                text_color=TEXT_PRIMARY if not is_sp else TEXT_MUTED,
+                border_color="#FF0033" if is_yt else BORDER_SUBTLE,
+                text_color=TEXT_PRIMARY if is_yt else TEXT_MUTED,
+            )
+        if dz_btn is not None:
+            dz_btn.configure(
+                fg_color=("#F3E8FF", "#2D1245") if is_dz else "transparent",
+                border_width=1,
+                border_color="#A238FF" if is_dz else BORDER_SUBTLE,
+                text_color=TEXT_PRIMARY if is_dz else TEXT_MUTED,
             )
         if sp_btn is not None:
-            sp_btn.configure(
-                fg_color=("#DCFCE7", "#0F3420") if is_sp else "transparent",
-                border_width=1,
-                border_color=SPOTIFY_GREEN if is_sp else BORDER_SUBTLE,
-                text_color=TEXT_PRIMARY if is_sp else TEXT_MUTED,
-            )
+            if has_sp:
+                sp_btn.grid()
+                sp_btn.configure(
+                    fg_color=("#DCFCE7", "#0F3420") if is_sp else "transparent",
+                    border_width=1,
+                    border_color=SPOTIFY_GREEN if is_sp else BORDER_SUBTLE,
+                    text_color=TEXT_PRIMARY if is_sp else TEXT_MUTED,
+                )
+            else:
+                sp_btn.grid_remove()
 
     def _select_catalog_source(self, source_name: str) -> None:
+        if source_name == "Spotify (API)" and not self._has_custom_spotify_api():
+            self._show_toast("Configure sua API do Spotify (conta Premium) em Configurações para ativar o Spotify.", tone="warn")
+            return
         self._catalog_source.set(source_name)
         self._refresh_catalog_source_buttons()
         q = self._catalog_query.get().strip()
@@ -1719,40 +1761,40 @@ class SpotdlGUI(ctk.CTk):
         q = (raw_query or "").strip()
         if not q:
             return
-        use_spotify = self._catalog_source.get() == "Spotify (API)"
-        has_custom_spotify = bool(
-            self._spotify_api_enabled.get()
-            and self._spotify_client_id.get().strip()
-            and self._spotify_client_secret.get().strip()
-        )
-        ota_url = self._update_server_url.get().strip()
-        use_spotify_proxy = use_spotify and (not has_custom_spotify) and bool(ota_url)
-        if use_spotify and not has_custom_spotify and not use_spotify_proxy:
-            self._show_toast("Configure o servidor OTA ou informe Client ID/Secret do Spotify em Configurações!", tone="warn")
+        cur_src = self._catalog_source.get()
+        has_custom_spotify = self._has_custom_spotify_api()
+        use_spotify = cur_src == "Spotify (API)" and has_custom_spotify
+        use_deezer = cur_src == "Deezer"
+        if cur_src == "Spotify (API)" and not has_custom_spotify:
+            self._show_toast("Informe sua API do Spotify em Configurações para buscar no Spotify (usando Deezer/YT Music).", tone="warn")
             self._catalog_source.set("YouTube Music")
-            use_spotify = False
+            self._refresh_catalog_source_buttons()
 
         self._catalog_query.set(q)
         self._catalog_detail_item = None
         self._catalog_search_btn.configure(state="disabled", text="Buscando...")
-        src_lbl = "Spotify" if use_spotify else "YouTube Music"
+        src_lbl = "Spotify" if use_spotify else ("Deezer" if use_deezer else "YouTube Music")
         self._catalog_status_lbl.configure(text=f"Buscando '{q}' ({src_lbl})...")
 
         cid = self._spotify_client_id.get().strip()
         csec = self._spotify_client_secret.get().strip()
 
         def _bg() -> None:
-            if use_spotify and has_custom_spotify:
+            if use_spotify:
                 res = SPOTIFY_API.search_catalog(q, cid, csec)
-            elif use_spotify_proxy:
-                res = SPOTIFY_API.search_catalog_via_proxy(q, ota_url)
+            elif use_deezer:
+                res = DEEZER_API.search_catalog(q)
             else:
                 res = NATIVE_YTDL.search_catalog(q)
             def _ui() -> None:
                 self._catalog_search_btn.configure(state="normal", text=" Buscar")
                 if res is None:
-                    self._catalog_status_lbl.configure(text="Falha na busca. Verifique o servidor ou suas credenciais Spotify em Configurações.")
-                    self._show_toast("Falha ao buscar no Spotify — verifique o proxy ou Client ID/Secret", tone="error")
+                    self._catalog_status_lbl.configure(text=f"Falha ao buscar em {src_lbl}.")
+                    self._show_toast(
+                        "Falha na API do Spotify (requer conta Premium) — use Deezer ou YT Music"
+                        if use_spotify else f"Falha na busca ({src_lbl})",
+                        tone="error",
+                    )
                     return
                 self._catalog_result = res
                 self._catalog_status_lbl.configure(
@@ -1810,6 +1852,8 @@ class SpotdlGUI(ctk.CTk):
                             self._spotify_client_id.get().strip(),
                             self._spotify_client_secret.get().strip(),
                         )
+                    elif is_deezer_url(target_url):
+                        _, songs = DEEZER_API.fetch_collection_tracks(target_url)
                     else:
                         if item.kind == "album" and item.browse_id:
                             resolved = NATIVE_YTDL.resolve_album_playlist_url(item.browse_id)
@@ -2130,10 +2174,19 @@ class SpotdlGUI(ctk.CTk):
 
         res = self._catalog_result
         if res is None:
-            is_sp_home = self._catalog_source.get() == "Spotify (API)"
-            featured_list = OFFICIAL_SPOTIFY_PLAYLISTS[:10] if is_sp_home else OFFICIAL_YTM_PLAYLISTS[:10]
-            section_title = " Oficiais Spotify Brasil" if is_sp_home else " Oficiais YouTube Music Brasil"
-            section_icon = ui_icon("spotify" if is_sp_home else "ytmusic", 18)
+            cur_home = self._catalog_source.get()
+            if cur_home == "Spotify (API)" and self._has_custom_spotify_api():
+                featured_list = OFFICIAL_SPOTIFY_PLAYLISTS[:10]
+                section_title = " Oficiais Spotify Brasil"
+                section_icon = ui_icon("spotify", 18)
+            elif cur_home == "Deezer":
+                featured_list = OFFICIAL_DEEZER_PLAYLISTS[:10]
+                section_title = " Oficiais Deezer Brasil"
+                section_icon = ui_icon("deezer", 18)
+            else:
+                featured_list = OFFICIAL_YTM_PLAYLISTS[:10]
+                section_title = " Oficiais YouTube Music Brasil"
+                section_icon = ui_icon("ytmusic", 18)
             ctk.CTkLabel(
                 host,
                 text=section_title,
@@ -3729,6 +3782,7 @@ class SpotdlGUI(ctk.CTk):
         self._persist_settings()
         self._update_config_summary()
         self._update_system_badges()
+        self._refresh_catalog_source_buttons()
         self._update_selection_label()
         if self._is_downloading:
             self._show_toast("Configurações salvas (aplicam no próximo download)", tone="warn")
@@ -6236,7 +6290,10 @@ class SpotdlGUI(ctk.CTk):
                 songs: List[Song] = []
                 spotify_queries: List[str] = []
                 for q in queries:
-                    if is_youtube_url(q):
+                    if is_deezer_url(q):
+                        self._progress_queue.put({"type": "status", "message": "Carregando do Deezer..."})
+                        songs.extend(fetch_deezer_songs(q))
+                    elif is_youtube_url(q):
                         self._progress_queue.put({"type": "status", "message": "Carregando do YouTube Music / YouTube..."})
                         songs.extend(
                             fetch_youtube_songs(

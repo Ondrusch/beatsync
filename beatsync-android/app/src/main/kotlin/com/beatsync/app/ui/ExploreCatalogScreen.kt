@@ -89,6 +89,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import com.beatsync.app.data.CatalogItem
 import com.beatsync.app.data.CatalogSearchResult
+import com.beatsync.app.data.DeezerApiClient
 import com.beatsync.app.data.RecentCollection
 import com.beatsync.app.data.SpotifyApiClient
 import com.beatsync.app.data.PlayerState
@@ -649,35 +650,55 @@ fun ExploreCatalogScreen(
 
             Spacer(Modifier.height(8.dp))
 
-            if (spotifyApiAvailable) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                val activeSrc = if (catalogSource == "spotify" && !spotifyApiAvailable) "ytm" else catalogSource
+                FilterChip(
+                    selected = activeSrc == "ytm",
+                    onClick = { onSelectSource("ytm") },
+                    leadingIcon = { YtMusicBrandIcon(size = 16.dp) },
+                    label = { Text("YT Music", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = Color(0xFFFF0033).copy(alpha = 0.20f),
+                        selectedLabelColor = TextPrimary,
+                        containerColor = BgCard,
+                        labelColor = TextMuted,
+                    ),
+                    border = FilterChipDefaults.filterChipBorder(
+                        enabled = true,
+                        selected = activeSrc == "ytm",
+                        borderColor = BorderSubtle,
+                        selectedBorderColor = Color(0xFFFF0033),
+                    ),
+                    modifier = Modifier.weight(1f),
+                )
+                FilterChip(
+                    selected = activeSrc == "deezer",
+                    onClick = { onSelectSource("deezer") },
+                    leadingIcon = { DeezerBrandIcon(size = 16.dp) },
+                    label = { Text("Deezer", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = Color(0xFFA238FF).copy(alpha = 0.22f),
+                        selectedLabelColor = TextPrimary,
+                        containerColor = BgCard,
+                        labelColor = TextMuted,
+                    ),
+                    border = FilterChipDefaults.filterChipBorder(
+                        enabled = true,
+                        selected = activeSrc == "deezer",
+                        borderColor = BorderSubtle,
+                        selectedBorderColor = Color(0xFFA238FF),
+                    ),
+                    modifier = Modifier.weight(1f),
+                )
+                if (spotifyApiAvailable) {
                     FilterChip(
-                        selected = catalogSource != "spotify",
-                        onClick = { onSelectSource("ytm") },
-                        leadingIcon = { YtMusicBrandIcon(size = 18.dp) },
-                        label = { Text("YouTube Music", fontSize = 12.sp, fontWeight = FontWeight.Bold) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = Color(0xFFFF0033).copy(alpha = 0.20f),
-                            selectedLabelColor = TextPrimary,
-                            containerColor = BgCard,
-                            labelColor = TextMuted,
-                        ),
-                        border = FilterChipDefaults.filterChipBorder(
-                            enabled = true,
-                            selected = catalogSource != "spotify",
-                            borderColor = BorderSubtle,
-                            selectedBorderColor = Color(0xFFFF0033),
-                        ),
-                        modifier = Modifier.weight(1f),
-                    )
-                    FilterChip(
-                        selected = catalogSource == "spotify",
+                        selected = activeSrc == "spotify",
                         onClick = { onSelectSource("spotify") },
-                        leadingIcon = { SpotifyBrandIcon(size = 18.dp) },
-                        label = { Text("Spotify", fontSize = 12.sp, fontWeight = FontWeight.Bold) },
+                        leadingIcon = { SpotifyBrandIcon(size = 16.dp) },
+                        label = { Text("Spotify", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1) },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = SpotifyGreen.copy(alpha = 0.20f),
                             selectedLabelColor = TextPrimary,
@@ -686,22 +707,22 @@ fun ExploreCatalogScreen(
                         ),
                         border = FilterChipDefaults.filterChipBorder(
                             enabled = true,
-                            selected = catalogSource == "spotify",
+                            selected = activeSrc == "spotify",
                             borderColor = BorderSubtle,
                             selectedBorderColor = SpotifyGreen,
                         ),
                         modifier = Modifier.weight(1f),
                     )
                 }
-                Spacer(Modifier.height(6.dp))
             }
+            Spacer(Modifier.height(6.dp))
 
             if (result == null && !isLoading) {
-                val isSpotifyTab = spotifyApiAvailable && catalogSource == "spotify"
-                val featuredOfficial = if (isSpotifyTab) {
-                    SpotifyApiClient.officialBrazilPlaylists
-                } else {
-                    SpotifyApiClient.officialYtMusicPlaylists
+                val activeSrc = if (catalogSource == "spotify" && !spotifyApiAvailable) "ytm" else catalogSource
+                val featuredOfficial = when (activeSrc) {
+                    "spotify" -> SpotifyApiClient.officialBrazilPlaylists
+                    "deezer" -> DeezerApiClient.officialBrazilPlaylists
+                    else -> SpotifyApiClient.officialYtMusicPlaylists
                 }
                 LazyColumn(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -777,9 +798,17 @@ fun ExploreCatalogScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            if (isSpotifyTab) SpotifyBrandIcon(size = 20.dp) else YtMusicBrandIcon(size = 20.dp)
+                            when (activeSrc) {
+                                "spotify" -> SpotifyBrandIcon(size = 20.dp)
+                                "deezer" -> DeezerBrandIcon(size = 20.dp)
+                                else -> YtMusicBrandIcon(size = 20.dp)
+                            }
                             Text(
-                                text = if (isSpotifyTab) "Oficiais Spotify Brasil" else "Oficiais YouTube Music Brasil",
+                                text = when (activeSrc) {
+                                    "spotify" -> "Oficiais Spotify Brasil"
+                                    "deezer" -> "Oficiais Deezer Brasil"
+                                    else -> "Oficiais YouTube Music Brasil"
+                                },
                                 color = TextPrimary,
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold,
@@ -791,7 +820,11 @@ fun ExploreCatalogScreen(
                             items(featuredOfficial, key = { it.url }) { pl ->
                                 CatalogSquareCard(
                                     item = pl,
-                                    badge = if (isSpotifyTab) "SPOTIFY" else "YT MUSIC",
+                                    badge = when (activeSrc) {
+                                        "spotify" -> "SPOTIFY"
+                                        "deezer" -> "DEEZER"
+                                        else -> "YT MUSIC"
+                                    },
                                     onClick = { onInspectCollection(pl) },
                                 )
                             }
@@ -1133,6 +1166,20 @@ private fun SpotifyBrandIcon(size: androidx.compose.ui.unit.Dp) {
         drawPath(p1, color = Color.Black, style = Stroke(width = strokeW, cap = StrokeCap.Round))
         drawPath(p2, color = Color.Black, style = Stroke(width = strokeW * 0.88f, cap = StrokeCap.Round))
         drawPath(p3, color = Color.Black, style = Stroke(width = strokeW * 0.78f, cap = StrokeCap.Round))
+    }
+}
+
+@Composable
+private fun DeezerBrandIcon(size: androidx.compose.ui.unit.Dp) {
+    Canvas(modifier = Modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val r = this.size.minDimension / 2f
+        drawCircle(color = Color(0xFFA238FF), radius = r)
+        val strokeW = r * 0.22f
+        drawLine(Color.White, Offset(w * 0.30f, h * 0.68f), Offset(w * 0.30f, h * 0.48f), strokeWidth = strokeW, cap = StrokeCap.Round)
+        drawLine(Color.White, Offset(w * 0.50f, h * 0.68f), Offset(w * 0.50f, h * 0.30f), strokeWidth = strokeW, cap = StrokeCap.Round)
+        drawLine(Color.White, Offset(w * 0.70f, h * 0.68f), Offset(w * 0.70f, h * 0.40f), strokeWidth = strokeW, cap = StrokeCap.Round)
     }
 }
 

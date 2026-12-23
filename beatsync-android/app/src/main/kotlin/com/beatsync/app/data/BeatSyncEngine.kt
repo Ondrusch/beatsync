@@ -272,6 +272,7 @@ class BeatSyncEngine(private val context: Context) {
         val trimmed = query.trim()
         val kind = when {
             isSpotifyUrl(trimmed) -> "Spotify"
+            DeezerApiClient.isDeezerUrl(trimmed) -> "Deezer"
             isYouTubeUrl(trimmed) -> "YouTube/YTM"
             else -> "Texto Livre"
         }
@@ -280,6 +281,10 @@ class BeatSyncEngine(private val context: Context) {
         val tExtract = System.currentTimeMillis()
         val (rawTitle, rawTracks) = when {
             isSpotifyUrl(trimmed) -> fetchSpotifyPublic(trimmed)
+            DeezerApiClient.isDeezerUrl(trimmed) -> {
+                DeezerApiClient.fetchTracksFromUrl(trimmed)
+                    ?: throw IllegalStateException("Não foi possível carregar este link do Deezer.")
+            }
             isYouTubeUrl(trimmed) -> {
                 val nativeRes = nativeYtdl.extractYouTubeUrl(trimmed, settings.cleanYouTubeTitles)
                 if (nativeRes != null) {

@@ -23,6 +23,7 @@ import com.beatsync.app.data.BeatSyncYtdl
 import com.beatsync.app.data.CatalogItem
 import com.beatsync.app.data.CatalogSearchResult
 import com.beatsync.app.data.CustomOfflinePlaylist
+import com.beatsync.app.data.DeezerApiClient
 import com.beatsync.app.data.EqState
 import com.beatsync.app.data.HistoryEntry
 import com.beatsync.app.data.HistoryTrackRecord
@@ -1411,7 +1412,11 @@ class BeatSyncViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun setCatalogSource(source: String) {
-        val clean = if (source == "spotify") "spotify" else "ytm"
+        val clean = when (source) {
+            "spotify" -> "spotify"
+            "deezer" -> "deezer"
+            else -> "ytm"
+        }
         _uiState.update { it.copy(catalogSource = clean) }
         val prevQ = _uiState.value.catalogResult?.query.orEmpty()
         if (prevQ.isNotBlank()) {
@@ -1440,7 +1445,7 @@ class BeatSyncViewModel(application: Application) : AndroidViewModel(application
             st.settings.spotifyClientId.isNotBlank() &&
             st.settings.spotifyClientSecret.isNotBlank()
         val useSpotifyCustom = st.catalogSource == "spotify" && hasCustomSpotify
-        val useSpotifyProxy = st.catalogSource == "spotify" && !hasCustomSpotify && st.settings.updateServerUrl.isNotBlank()
+        val useDeezer = st.catalogSource == "deezer"
         _uiState.update { it.copy(isSearchingCatalog = true) }
         viewModelScope.launch {
             val res = when {
@@ -1449,17 +1454,13 @@ class BeatSyncViewModel(application: Application) : AndroidViewModel(application
                     st.settings.spotifyClientId,
                     st.settings.spotifyClientSecret,
                 )
-                useSpotifyProxy -> SpotifyApiClient.searchCatalogViaProxy(
-                    q,
-                    st.settings.updateServerUrl,
-                )
+                useDeezer -> DeezerApiClient.searchCatalog(q)
                 else -> runCatching { nativeYtdl.searchCatalog(q) }.getOrNull()
             }
-            if (res == null && (useSpotifyCustom || useSpotifyProxy)) {
-                showToast(
-                    if (useSpotifyCustom) "Falha na API do Spotify. Verifique Client ID/Secret em Config."
-                    else "Proxy Spotify indisponível no servidor. Você pode configurar suas chaves em Config."
-                )
+            if (res == null && useSpotifyCustom) {
+                showToast("Falha na API do Spotify. Verifique Client ID/Secret (requer conta Premium) ou use Deezer / YT Music.")
+            } else if (res == null && useDeezer) {
+                showToast("Falha ao consultar o Deezer. Tente novamente.")
             }
             _uiState.update {
                 it.copy(

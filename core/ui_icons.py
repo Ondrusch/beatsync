@@ -108,6 +108,12 @@ def _draw_icon(name: str, color: str, size: int) -> Image.Image:
         d.arc([p(0.18, 0.26), p(0.82, 0.72)], start=210, end=330, fill="#000000", width=max(3, w))
         d.arc([p(0.24, 0.42), p(0.76, 0.82)], start=210, end=330, fill="#000000", width=max(2, w - 1))
         d.arc([p(0.30, 0.56), p(0.70, 0.90)], start=210, end=330, fill="#000000", width=max(2, w - 1))
+    elif name == "deezer":
+        d.ellipse([p(0.06, 0.06), p(0.94, 0.94)], fill="#A238FF")
+        bw = max(3, w)
+        d.line([p(0.30, 0.70), p(0.30, 0.48)], fill="#FFFFFF", width=bw)
+        d.line([p(0.50, 0.70), p(0.50, 0.28)], fill="#FFFFFF", width=bw)
+        d.line([p(0.70, 0.70), p(0.70, 0.38)], fill="#FFFFFF", width=bw)
     else:
         d.ellipse([p(0.24, 0.24), p(0.76, 0.76)], fill=color)
 
