@@ -2930,7 +2930,7 @@ private fun LibraryScreen(
             duplicateTracks = dupExtras,
             onDismiss = { showStorageDialog = false },
             onDeleteFolder = { folder -> viewModel.deleteLibraryFolder(folder) },
-            onCleanDuplicates = { viewModel.deleteOfflineDuplicates() },
+            onDeleteSelectedDuplicates = { targets -> viewModel.deleteLibraryTracks(targets) },
         )
     }
 
@@ -3533,7 +3533,7 @@ private fun StorageStatsDialog(
     duplicateTracks: List<LibraryTrack>,
     onDismiss: () -> Unit,
     onDeleteFolder: (String) -> Unit,
-    onCleanDuplicates: () -> Unit,
+    onDeleteSelectedDuplicates: (List<LibraryTrack>) -> Unit,
 ) {
     val totalBytes = allTracks.sumOf { it.sizeBytes }.coerceAtLeast(1L)
     val totalMb = totalBytes / (1024.0 * 1024.0)
@@ -3544,6 +3544,19 @@ private fun StorageStatsDialog(
         .map { (name, list) -> Triple(name, list.size, list.sumOf { it.sizeBytes }) }
         .sortedByDescending { it.third }
     var confirmFolder by remember { mutableStateOf<String?>(null) }
+    var showDuplicatesReviewer by remember { mutableStateOf(false) }
+
+    val duplicateGroups = remember(allTracks) {
+        allTracks.groupBy { tr ->
+            val normTitle = tr.title.lowercase().replace(Regex("""^\d+\.\s*"""), "").filter { it.isLetterOrDigit() }
+            val normArtist = tr.artist.lowercase().filter { it.isLetterOrDigit() }
+            if (normTitle.length >= 3) "$normTitle|$normArtist" else ""
+        }.filterKeys { it.isNotEmpty() }
+            .values
+            .filter { it.size > 1 }
+            .map { group -> group.sortedByDescending { it.sizeBytes } }
+            .sortedBy { it.first().title.lowercase() }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -3582,15 +3595,15 @@ private fun StorageStatsDialog(
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("${duplicateTracks.size} duplicada(s) encontrada(s)", color = WarnGold, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                                Text("Libere ${formatSizeEstimate(dupMb).removePrefix("~")} em 1 toque", color = TextMuted, fontSize = 11.sp)
+                                Text("${duplicateTracks.size} duplicada(s) em ${duplicateGroups.size} música(s)", color = WarnGold, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                Text("Veja em qual playlist está e escolha o que manter", color = TextMuted, fontSize = 11.sp)
                             }
                             Button(
-                                onClick = onCleanDuplicates,
+                                onClick = { showDuplicatesReviewer = true },
                                 colors = ButtonDefaults.buttonColors(containerColor = WarnGold, contentColor = Color.Black),
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                             ) {
-                                Text("Limpar", fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                                Text("Revisar", fontWeight = FontWeight.Bold, fontSize = 11.sp)
                             }
                         }
                     }
@@ -3646,6 +3659,150 @@ private fun StorageStatsDialog(
             },
             dismissButton = {
                 TextButton(onClick = { confirmFolder = null }) { Text("Cancelar", color = TextMuted) }
+            },
+        )
+    }
+
+    if (showDuplicatesReviewer && duplicateGroups.isNotEmpty()) {
+        // Por padrão sugere manter a 1ª cópia (maior arquivo) e marcar as extras para apagar,
+        // mas o usuário escolhe livremente em qual pasta manter ou apagar cada faixa!
+        var markedToDelete by remember(duplicateGroups) {
+            mutableStateOf(
+                duplicateGroups.flatMap { grp -> grp.drop(1).map { it.uri } }.toSet()
+            )
+        }
+        val selectedTracks = remember(duplicateGroups, markedToDelete) {
+            duplicateGroups.flatten().filter { it.uri in markedToDelete }
+        }
+        val freeMb = selectedTracks.sumOf { it.sizeBytes } / (1024.0 * 1024.0)
+
+        AlertDialog(
+            onDismissRequest = { showDuplicatesReviewer = false },
+            containerColor = BgCard,
+            title = {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("Revisar Duplicadas (${duplicateGroups.size})", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Text(
+                        "Toque em uma cópia para alternar entre MANTER (verde) e APAGAR (vermelho).",
+                        color = TextMuted,
+                        fontSize = 11.sp,
+                    )
+                }
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(360.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    duplicateGroups.forEach { group ->
+                        val head = group.first()
+                        Surface(
+                            color = BgCardAlt,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, BorderSubtle),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    head.title.replace(Regex("""^\d+\.\s*"""), ""),
+                                    color = TextPrimary,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.5.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    "${head.artist} · ${group.size} cópias",
+                                    color = TextMuted,
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                group.forEach { copy ->
+                                    val willDelete = copy.uri in markedToDelete
+                                    val copyMb = copy.sizeBytes / (1024.0 * 1024.0)
+                                    Surface(
+                                        onClick = {
+                                            markedToDelete = if (willDelete) {
+                                                markedToDelete - copy.uri
+                                            } else {
+                                                markedToDelete + copy.uri
+                                            }
+                                        },
+                                        color = if (willDelete) ErrorRed.copy(alpha = 0.14f) else SpotifyGreen.copy(alpha = 0.12f),
+                                        shape = RoundedCornerShape(8.dp),
+                                        border = BorderStroke(
+                                            1.dp,
+                                            if (willDelete) ErrorRed.copy(alpha = 0.55f) else SpotifyGreen.copy(alpha = 0.50f),
+                                        ),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    "Pasta: ${copy.folderName}",
+                                                    color = TextPrimary,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    fontSize = 11.5.sp,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                Text(
+                                                    "${formatSizeEstimate(copyMb).removePrefix("~")} · ${copy.displayPath.substringAfterLast('/')}",
+                                                    color = TextMuted,
+                                                    fontSize = 10.sp,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(
+                                                if (willDelete) "APAGAR" else "MANTER",
+                                                color = if (willDelete) ErrorRed else SpotifyGreen,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                fontSize = 10.5.sp,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (selectedTracks.isNotEmpty()) {
+                            onDeleteSelectedDuplicates(selectedTracks)
+                        }
+                        showDuplicatesReviewer = false
+                    },
+                    enabled = selectedTracks.isNotEmpty(),
+                    colors = ButtonDefaults.buttonColors(containerColor = ErrorRed, contentColor = Color.White),
+                ) {
+                    Text(
+                        if (selectedTracks.isEmpty()) "Nada marcado"
+                        else "Apagar ${selectedTracks.size} (${formatSizeEstimate(freeMb).removePrefix("~")})",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.5.sp,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDuplicatesReviewer = false }) {
+                    Text("Cancelar", color = TextMuted)
+                }
             },
         )
     }
