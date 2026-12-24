@@ -1135,6 +1135,19 @@ private fun DownloadScreen(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
+                    if (!state.isDownloading) {
+                        IconButton(
+                            onClick = { viewModel.clearTrackList() },
+                            modifier = Modifier.size(32.dp),
+                        ) {
+                            Icon(
+                                Icons.Default.Close,
+                                contentDescription = "Limpar lista",
+                                tint = TextMuted,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
                 }
             }
 
@@ -1179,6 +1192,18 @@ private fun DownloadScreen(
                     onClick = { viewModel.selectAll(false) },
                     label = { Text("Nenhuma", fontSize = 12.sp) },
                 )
+                if (!state.isDownloading) {
+                    FilterChip(
+                        selected = false,
+                        onClick = { viewModel.clearTrackList() },
+                        label = { Text("Limpar lista", fontSize = 12.sp, color = ErrorRed) },
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = false,
+                            borderColor = ErrorRed.copy(alpha = 0.5f),
+                        ),
+                    )
+                }
             }
 
             OutlinedTextField(

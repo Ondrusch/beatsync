@@ -1091,6 +1091,24 @@ class BeatSyncViewModel(application: Application) : AndroidViewModel(application
         _uiState.update { it.copy(textFilter = "", statusFilter = ListFilterMode.ALL) }
     }
 
+    fun clearTrackList() {
+        if (_uiState.value.isDownloading) {
+            showToast("Pare o download antes de limpar a lista.")
+            return
+        }
+        _uiState.update {
+            it.copy(
+                query = "",
+                playlistTitle = "",
+                tracks = emptyList(),
+                textFilter = "",
+                statusFilter = ListFilterMode.ALL,
+                overallProgress = 0f,
+                statusBanner = "Pronto",
+            )
+        }
+    }
+
     fun visibleTracks(state: BeatSyncUiState = _uiState.value): List<TrackItem> {
         val term = state.textFilter.trim().lowercase()
         return state.tracks.filter { t ->
