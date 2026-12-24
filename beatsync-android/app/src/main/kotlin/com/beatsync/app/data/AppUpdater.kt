@@ -108,8 +108,29 @@ object AppUpdater {
         }
     }
 
+    private fun sha256Of(file: File): String {
+        val md = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { inp ->
+            val buf = ByteArray(64 * 1024)
+            while (true) {
+                val n = inp.read(buf)
+                if (n < 0) break
+                md.update(buf, 0, n)
+            }
+        }
+        return md.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    fun isCachedUpdateReady(ctx: Context, rel: Release): Boolean {
+        val file = File(File(ctx.cacheDir, "updates"), "BeatSync-Update.apk")
+        if (!file.isFile || file.length() < 100_000L) return false
+        if (rel.sizeBytes > 0L && file.length() != rel.sizeBytes) return false
+        return runCatching { sha256Of(file).equals(rel.sha256, ignoreCase = true) }.getOrDefault(false)
+    }
+
     /**
      * Baixa o APK para `cacheDir/updates/`, valida SHA-256 e abre o instalador nativo via FileProvider.
+     * Se o APK da mesma versão (SHA-256) já estiver baixado em cache, abre o instalador imediatamente.
      */
     fun downloadAndInstall(
         activity: Activity,
@@ -139,47 +160,62 @@ object AppUpdater {
         try {
             val dir = File(activity.cacheDir, "updates").apply { mkdirs() }
             val file = File(dir, "BeatSync-Update.apk")
-            http.newCall(buildRequest(apkUrl, token, noGzip = true)).execute().use { resp ->
-                if (!resp.isSuccessful) error("Servidor respondeu HTTP ${resp.code}")
-                val body = resp.body ?: error("Resposta vazia")
-                val total = body.contentLength().takeIf { it > 0 }
-                    ?: resp.header("Content-Length")?.toLongOrNull()?.takeIf { it > 0 }
-                    ?: rel.sizeBytes.takeIf { it > 0 }
-                    ?: -1L
-                val md = MessageDigest.getInstance("SHA-256")
-                body.byteStream().use { inp ->
-                    file.outputStream().use { out ->
-                        val buf = ByteArray(64 * 1024)
-                        var got = 0L
-                        var lastPct = -1
-                        while (true) {
-                            val n = inp.read(buf)
-                            if (n < 0) break
-                            out.write(buf, 0, n)
-                            md.update(buf, 0, n)
-                            got += n
-                            if (total > 0) {
-                                val pct = ((got * 100L) / total).toInt().coerceIn(0, 100)
-                                if (pct != lastPct) {
-                                    lastPct = pct
-                                    onProgress(pct)
-                                }
-                            } else {
-                                // Fallback caso proxy não informe Content-Length nem manifesto tenha size
-                                val estPct = ((got * 100L) / (80L * 1024L * 1024L)).toInt().coerceIn(1, 99)
-                                if (estPct != lastPct) {
-                                    lastPct = estPct
-                                    onProgress(estPct)
+            val partFile = File(dir, "BeatSync-Update.apk.part")
+
+            // Reaproveita APK já baixado se o SHA-256 conferir com a versão atual!
+            val alreadyDownloaded = file.isFile &&
+                file.length() > 100_000L &&
+                runCatching { sha256Of(file).equals(rel.sha256, ignoreCase = true) }.getOrDefault(false)
+
+            if (alreadyDownloaded) {
+                onProgress(100)
+            } else {
+                http.newCall(buildRequest(apkUrl, token, noGzip = true)).execute().use { resp ->
+                    if (!resp.isSuccessful) error("Servidor respondeu HTTP ${resp.code}")
+                    val body = resp.body ?: error("Resposta vazia")
+                    val total = body.contentLength().takeIf { it > 0 }
+                        ?: resp.header("Content-Length")?.toLongOrNull()?.takeIf { it > 0 }
+                        ?: rel.sizeBytes.takeIf { it > 0 }
+                        ?: -1L
+                    val md = MessageDigest.getInstance("SHA-256")
+                    body.byteStream().use { inp ->
+                        partFile.outputStream().use { out ->
+                            val buf = ByteArray(64 * 1024)
+                            var got = 0L
+                            var lastPct = -1
+                            while (true) {
+                                val n = inp.read(buf)
+                                if (n < 0) break
+                                out.write(buf, 0, n)
+                                md.update(buf, 0, n)
+                                got += n
+                                if (total > 0) {
+                                    val pct = ((got * 100L) / total).toInt().coerceIn(0, 100)
+                                    if (pct != lastPct) {
+                                        lastPct = pct
+                                        onProgress(pct)
+                                    }
+                                } else {
+                                    val estPct = ((got * 100L) / (80L * 1024L * 1024L)).toInt().coerceIn(1, 99)
+                                    if (estPct != lastPct) {
+                                        lastPct = estPct
+                                        onProgress(estPct)
+                                    }
                                 }
                             }
+                            onProgress(100)
                         }
-                        onProgress(100)
                     }
-                }
-                val hex = md.digest().joinToString("") { "%02x".format(it) }
-                if (!hex.equals(rel.sha256, ignoreCase = true)) {
-                    runCatching { file.delete() }
-                    error("SHA-256 não confere! Download corrompido ou alterado.")
+                    val hex = md.digest().joinToString("") { "%02x".format(it) }
+                    if (!hex.equals(rel.sha256, ignoreCase = true)) {
+                        runCatching { partFile.delete() }
+                        error("SHA-256 não confere! Download corrompido ou alterado.")
+                    }
+                    if (file.exists()) runCatching { file.delete() }
+                    if (!partFile.renameTo(file)) {
+                        partFile.copyTo(file, overwrite = true)
+                        runCatching { partFile.delete() }
+                    }
                 }
             }
             val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.files", file)

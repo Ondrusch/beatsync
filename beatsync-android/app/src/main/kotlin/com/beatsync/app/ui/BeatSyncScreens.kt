@@ -359,53 +359,92 @@ fun BeatSyncRoot(viewModel: BeatSyncViewModel) {
             if (availUpd != null) {
                 val act = LocalContext.current as? Activity
                 val dlPct = state.updateDownloadPct
+                val isCachedReady = remember(availUpd.sha256, dlPct) {
+                    if (dlPct == null && act != null) AppUpdater.isCachedUpdateReady(act, availUpd) else false
+                }
                 val sizeMbText = if (availUpd.sizeBytes > 0L) {
                     String.format(Locale.US, "%.1f MB", availUpd.sizeBytes / (1024.0 * 1024.0))
                 } else ""
                 Surface(
-                    onClick = { if (dlPct == null) showChangelogDialog = true },
+                    onClick = {
+                        if (dlPct == null) {
+                            if (isCachedReady && act != null) viewModel.installAvailableUpdate(act)
+                            else showChangelogDialog = true
+                        }
+                    },
                     color = SpotifyGreen.copy(alpha = 0.16f),
                     border = BorderStroke(1.dp, SpotifyGreen),
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
                     shape = RoundedCornerShape(12.dp),
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Icon(Icons.Default.Download, contentDescription = null, tint = SpotifyGreen, modifier = Modifier.size(20.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                buildString {
-                                    append("Nova versão v${availUpd.versionName}")
-                                    if (sizeMbText.isNotBlank()) append(" · $sizeMbText")
-                                },
-                                color = TextPrimary,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 12.5.sp,
-                            )
-                            Text(
-                                if (dlPct != null) "Baixando e validando SHA-256... $dlPct%"
-                                else availUpd.notes.ifBlank { "Toque para ver novidades e instalar automaticamente." },
-                                color = TextMuted,
-                                fontSize = 11.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        Button(
-                            onClick = { if (dlPct == null) showChangelogDialog = true },
-                            enabled = dlPct == null && act != null,
-                            colors = ButtonDefaults.buttonColors(containerColor = SpotifyGreen, contentColor = Color.Black),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                            shape = RoundedCornerShape(99.dp),
-                            modifier = Modifier.height(30.dp),
+                    Column {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Text(if (dlPct != null) "$dlPct%" else "Atualizar", fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
+                            Icon(Icons.Default.Download, contentDescription = null, tint = SpotifyGreen, modifier = Modifier.size(20.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    buildString {
+                                        append("Nova versão v${availUpd.versionName}")
+                                        if (sizeMbText.isNotBlank()) append(" · $sizeMbText")
+                                    },
+                                    color = TextPrimary,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.5.sp,
+                                )
+                                Text(
+                                    when {
+                                        dlPct != null -> "Baixando e validando SHA-256... $dlPct%"
+                                        isCachedReady -> "Arquivo já baixado e validado — toque em Instalar!"
+                                        else -> availUpd.notes.ifBlank { "Toque para ver novidades e instalar automaticamente." }
+                                    },
+                                    color = if (isCachedReady) SpotifyGreen else TextMuted,
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Button(
+                                onClick = {
+                                    if (dlPct == null) {
+                                        if (isCachedReady && act != null) viewModel.installAvailableUpdate(act)
+                                        else showChangelogDialog = true
+                                    }
+                                },
+                                enabled = dlPct == null && act != null,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = SpotifyGreen,
+                                    contentColor = Color.Black,
+                                    disabledContainerColor = SpotifyGreen,
+                                    disabledContentColor = Color.Black,
+                                ),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                shape = RoundedCornerShape(99.dp),
+                                modifier = Modifier.height(30.dp),
+                            ) {
+                                Text(
+                                    when {
+                                        dlPct != null -> "$dlPct%"
+                                        isCachedReady -> "Instalar"
+                                        else -> "Atualizar"
+                                    },
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 11.5.sp,
+                                )
+                            }
+                            IconButton(onClick = viewModel::dismissUpdateBanner, modifier = Modifier.size(24.dp)) {
+                                Icon(Icons.Default.Close, contentDescription = "Dispensar", tint = TextMuted, modifier = Modifier.size(16.dp))
+                            }
                         }
-                        IconButton(onClick = viewModel::dismissUpdateBanner, modifier = Modifier.size(24.dp)) {
-                            Icon(Icons.Default.Close, contentDescription = "Dispensar", tint = TextMuted, modifier = Modifier.size(16.dp))
+                        if (dlPct != null) {
+                            LinearProgressIndicator(
+                                progress = { (dlPct / 100f).coerceIn(0f, 1f) },
+                                modifier = Modifier.fillMaxWidth().height(3.dp),
+                                color = SpotifyGreen,
+                                trackColor = Color.White.copy(alpha = 0.16f),
+                            )
                         }
                     }
                 }
