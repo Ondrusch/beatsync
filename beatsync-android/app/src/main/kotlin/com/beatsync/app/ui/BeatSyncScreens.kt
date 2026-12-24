@@ -22,6 +22,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -42,6 +43,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Login
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.CheckBox
@@ -52,10 +54,13 @@ import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Headphones
+import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Language
@@ -64,6 +69,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.OpenInBrowser
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -81,11 +87,14 @@ import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.TrendingUp
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material.icons.filled.Usb
 import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.filled.WifiTethering
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -133,6 +142,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -3885,6 +3895,12 @@ private fun TrimAudioDialog(
 private fun SettingsScreen(viewModel: BeatSyncViewModel, state: BeatSyncUiState) {
     val s = state.settings
     val context = LocalContext.current
+    val installedVer = remember { AppUpdater.installedVersionName(context) }
+    val installedCode = remember { AppUpdater.installedVersionCode(context) }
+
+    // Filtro rápido por categoria (0=Tudo, 1=Áudio, 2=Rede, 3=Contas, 4=Sistema)
+    var selectedCategory by remember { mutableIntStateOf(0) }
+    val categories = remember { listOf("Tudo", "Áudio", "Rede", "Contas", "Sistema") }
 
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) viewModel.setCustomOutputTree(uri)
@@ -3911,265 +3927,411 @@ private fun SettingsScreen(viewModel: BeatSyncViewModel, state: BeatSyncUiState)
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Text("Configurações", color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        // Cabeçalho limpo + resumo do perfil ativo
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text("Configurações", color = TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+            Text(
+                "${s.format.uppercase()} ${s.bitrate} · ${s.concurrency}x · Tema ${s.themeMode} · v$installedVer",
+                color = TextMuted,
+                fontSize = 11.5.sp,
+            )
+        }
 
-        // Aparência (Escuro / AMOLED / Claro)
-        Card(
-            colors = CardDefaults.cardColors(containerColor = BgCard),
-            border = BorderStroke(1.dp, BorderSubtle),
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.fillMaxWidth(),
+        // Pills de categoria (navegação rápida sem rolagem infinita)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Aparência (Tema)", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            categories.forEachIndexed { idx, label ->
+                FilterChip(
+                    selected = selectedCategory == idx,
+                    onClick = { selectedCategory = idx },
+                    label = { Text(label, fontSize = 12.sp, fontWeight = if (selectedCategory == idx) FontWeight.Bold else FontWeight.Medium) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = SpotifyGreen,
+                        selectedLabelColor = Color.Black,
+                        containerColor = BgCard,
+                        labelColor = TextMuted,
+                    ),
+                    border = FilterChipDefaults.filterChipBorder(
+                        enabled = true,
+                        selected = selectedCategory == idx,
+                        borderColor = BorderSubtle,
+                        selectedBorderColor = SpotifyGreen,
+                    ),
+                )
+            }
+        }
+
+        // ═══════════════════════════════════════════════════════════════
+        // 1. GERAL & APARÊNCIA (Tudo / Sistema)
+        // ═══════════════════════════════════════════════════════════════
+        if (selectedCategory == 0 || selectedCategory == 4) {
+            SettingsSectionHeader("Aparência e Pasta", Icons.Default.Palette)
+            SettingsCard {
+                Text("Tema do aplicativo", color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     listOf("Escuro", "AMOLED", "Claro").forEach { mode ->
-                        FilterChip(
+                        SettingsChip(
+                            label = mode,
                             selected = s.themeMode == mode,
                             onClick = { viewModel.updateSettings { it.copy(themeMode = mode) } },
-                            label = { Text(mode, fontSize = 12.sp) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = SpotifyGreen,
-                                selectedLabelColor = Color.Black,
-                            ),
-                        )
-                    }
-                }
-            }
-        }
-
-        // Pasta de destino (SAF / Cartão SD)
-        Card(
-            colors = CardDefaults.cardColors(containerColor = BgCard),
-            border = BorderStroke(1.dp, BorderSubtle),
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Pasta de Destino", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                Text(
-                    text = if (s.customTreeUri.isNotBlank()) {
-                        "Personalizada: ${s.customFolderLabel.ifBlank { "Selecionada" }}"
-                    } else {
-                        "Padrão: Music/BeatSync/"
-                    },
-                    color = SpotifyGreen,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        onClick = { folderPicker.launch(null) },
-                        border = BorderStroke(1.dp, BorderSubtle),
-                    ) {
-                        Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp), tint = TextPrimary)
-                        Spacer(Modifier.width(6.dp))
-                        Text("Escolher pasta", color = TextPrimary, fontSize = 12.sp)
-                    }
-                    if (s.customTreeUri.isNotBlank()) {
-                        TextButton(onClick = { viewModel.resetOutputFolder() }) {
-                            Text("Usar padrão", color = TextMuted, fontSize = 12.sp)
-                        }
-                    }
-                }
-            }
-        }
-
-        // Áudio, Velocidade e Títulos
-        Card(
-            colors = CardDefaults.cardColors(containerColor = BgCard),
-            border = BorderStroke(1.dp, BorderSubtle),
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Áudio e Velocidade", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-
-                Text("Formato", color = TextMuted, fontSize = 12.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("mp3", "m4a", "opus", "flac").forEach { fmt ->
-                        FilterChip(
-                            selected = s.format == fmt,
-                            onClick = { viewModel.updateSettings { it.copy(format = fmt) } },
-                            label = { Text(if (fmt == "m4a") "M4A (Turbo)" else fmt.uppercase()) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = SpotifyGreen,
-                                selectedLabelColor = Color.White,
-                            ),
-                        )
-                    }
-                }
-                Text(
-                    "M4A (Turbo) copia o áudio direto sem re-encodar (< 1s no celular) e toca em carros e players modernos.",
-                    color = SpotifyGreen.copy(alpha = 0.85f),
-                    fontSize = 11.sp,
-                )
-
-                Text("Bitrate", color = TextMuted, fontSize = 12.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("128k", "192k", "256k", "320k").forEach { br ->
-                        FilterChip(
-                            selected = s.bitrate == br,
-                            onClick = { viewModel.updateSettings { it.copy(bitrate = br) } },
-                            label = { Text(br) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = SpotifyGreen,
-                                selectedLabelColor = Color.White,
-                            ),
                         )
                     }
                 }
 
-                Text("Downloads simultâneos (Motor Kotlin Turbo)", color = TextMuted, fontSize = 12.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(1, 2, 3, 4, 6).forEach { count ->
-                        FilterChip(
-                            selected = s.concurrency == count,
-                            onClick = { viewModel.updateSettings { it.copy(concurrency = count) } },
-                            label = { Text("${count}x") },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = SpotifyGreen,
-                                selectedLabelColor = Color.White,
-                            ),
-                        )
-                    }
-                }
+                SettingsDivider()
 
-                Text("Crossfade no Player (transição suave entre músicas)", color = TextMuted, fontSize = 12.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(0 to "Desligado", 3 to "3s", 5 to "5s", 8 to "8s").forEach { (sec, label) ->
-                        FilterChip(
-                            selected = s.crossfadeSec == sec,
-                            onClick = { viewModel.updateSettings { it.copy(crossfadeSec = sec) } },
-                            label = { Text(label, fontSize = 11.sp) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = SpotifyGreen,
-                                selectedLabelColor = Color.White,
-                            ),
-                        )
-                    }
-                }
-
-                Text("Padronização de títulos", color = TextMuted, fontSize = 12.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("Modo Título", "CAIXA ALTA", "Original").forEach { mode ->
-                        FilterChip(
-                            selected = s.titleCaseMode == mode,
-                            onClick = { viewModel.updateSettings { it.copy(titleCaseMode = mode) } },
-                            label = { Text(mode, fontSize = 11.sp) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = SpotifyGreen,
-                                selectedLabelColor = Color.White,
-                            ),
-                        )
-                    }
-                }
-            }
-        }
-
-        // Opções de Metadados & SponsorBlock
-        Card(
-            colors = CardDefaults.cardColors(containerColor = BgCard),
-            border = BorderStroke(1.dp, BorderSubtle),
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Arquivos e Filtros", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                SettingSwitch("Embutir capa da música", s.embedCover) { v ->
-                    viewModel.updateSettings { it.copy(embedCover = v) }
-                }
-                SettingSwitch("Limpar títulos do YouTube (sem tags/emojis)", s.cleanYouTubeTitles) { v ->
-                    viewModel.updateSettings { it.copy(cleanYouTubeTitles = v) }
-                }
-                SettingSwitch("SponsorBlock (cortar intros faladas e silêncios)", s.sponsorBlock) { v ->
-                    viewModel.updateSettings { it.copy(sponsorBlock = v) }
-                }
-                SettingSwitch("Normalizar volume (Som automotivo / loudnorm)", s.normalizeAudio) { v ->
-                    viewModel.updateSettings { it.copy(normalizeAudio = v) }
-                }
-                SettingSwitch("Baixar letras sincronizadas (.lrc — opcional)", s.downloadLyrics) { v ->
-                    viewModel.updateSettings { it.copy(downloadLyrics = v) }
-                }
-                SettingSwitch("Numerar faixas da playlist (01. ...)", s.playlistNumbering) { v ->
-                    viewModel.updateSettings { it.copy(playlistNumbering = v) }
-                }
-                SettingSwitch("Criar subpasta com o nome da playlist", s.folderByPlaylist) { v ->
-                    viewModel.updateSettings { it.copy(folderByPlaylist = v) }
-                }
-            }
-        }
-
-        // Rede & Auto-Sync em Segundo Plano
-        Card(
-            colors = CardDefaults.cardColors(containerColor = BgCard),
-            border = BorderStroke(1.dp, BorderSubtle),
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Rede & Auto-Sync Automático", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                SettingSwitch("Apenas no Wi-Fi (proteger dados móveis)", s.wifiOnly) { v ->
-                    viewModel.updateSettings { it.copy(wifiOnly = v) }
-                }
-                SettingSwitch("Economia de dados no Streaming (Opus leve no 4G/5G)", s.streamDataSaverOnCellular) { v ->
-                    viewModel.updateSettings { it.copy(streamDataSaverOnCellular = v) }
-                }
-                SettingSwitch("Pausar downloads se bateria < 20% (fora da tomada)", s.pauseLowBattery) { v ->
-                    viewModel.updateSettings { it.copy(pauseLowBattery = v) }
-                }
-                SettingSwitch("Auto-Play ao conectar Bluetooth do carro/fone", s.bluetoothAutoPlay) { v ->
-                    viewModel.updateSettings { it.copy(bluetoothAutoPlay = v) }
-                }
-                OutlinedButton(
-                    onClick = { viewModel.updateSettings { it.copy(onboardingCompleted = false) } },
-                    border = BorderStroke(1.dp, BorderSubtle),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text("Rever Boas-Vindas & Check de Permissões", color = TextPrimary, fontSize = 12.sp)
-                }
-                SettingSwitch("Auto-Sync das playlists salvas (sempre no Wi-Fi)", s.autoSyncEnabled) { v ->
-                    viewModel.setAutoSync(enabled = v)
-                }
-                if (s.autoSyncEnabled) {
-                    Text("Frequência do Auto-Sync", color = TextMuted, fontSize = 12.sp)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(12 to "A cada 12h", 24 to "1x por dia (24h)").forEach { (hrs, label) ->
-                            FilterChip(
-                                selected = s.autoSyncIntervalHours == hrs,
-                                onClick = { viewModel.setAutoSync(enabled = true, intervalHours = hrs) },
-                                label = { Text(label, fontSize = 11.sp) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = SpotifyGreen,
-                                    selectedLabelColor = Color.White,
-                                ),
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // API Oficial do Spotify (Credenciais Personalizadas — Opcional)
-        Card(
-            colors = CardDefaults.cardColors(containerColor = BgCard),
-            border = BorderStroke(1.dp, BorderSubtle),
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            var spId by remember(s.spotifyClientId) { mutableStateOf(s.spotifyClientId) }
-            var spSecret by remember(s.spotifyClientSecret) { mutableStateOf(s.spotifyClientSecret) }
-            var showSpotifyTutorial by remember { mutableStateOf(false) }
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Text("API Oficial do Spotify", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Column(modifier = Modifier.weight(1f).padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("Pasta de destino", color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        Text(
+                            text = if (s.customTreeUri.isNotBlank()) {
+                                s.customFolderLabel.ifBlank { "Pasta personalizada" }
+                            } else {
+                                "Music/BeatSync/ (padrão)"
+                            },
+                            color = SpotifyGreen,
+                            fontSize = 11.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (s.customTreeUri.isNotBlank()) {
+                            TextButton(
+                                onClick = { viewModel.resetOutputFolder() },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            ) {
+                                Text("Padrão", color = TextMuted, fontSize = 11.5.sp)
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = { folderPicker.launch(null) },
+                            border = BorderStroke(1.dp, BorderSubtle),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            shape = RoundedCornerShape(10.dp),
+                        ) {
+                            Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(15.dp), tint = TextPrimary)
+                            Spacer(Modifier.width(5.dp))
+                            Text("Alterar", color = TextPrimary, fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
+        }
+
+        // ═══════════════════════════════════════════════════════════════
+        // 2. ÁUDIO, VELOCIDADE E PLAYER (Tudo / Áudio)
+        // ═══════════════════════════════════════════════════════════════
+        if (selectedCategory == 0 || selectedCategory == 1) {
+            SettingsSectionHeader("Áudio e Player", Icons.Default.Tune)
+            SettingsCard {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Formato de áudio", color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        listOf("mp3", "m4a", "opus", "flac").forEach { fmt ->
+                            SettingsChip(
+                                label = if (fmt == "m4a") "M4A Turbo" else fmt.uppercase(),
+                                selected = s.format == fmt,
+                                onClick = { viewModel.updateSettings { it.copy(format = fmt) } },
+                            )
+                        }
+                    }
+                    Text(
+                        "M4A Turbo salva sem re-encodar (< 1s) e toca em carros e players modernos.",
+                        color = TextMuted,
+                        fontSize = 11.sp,
+                    )
+                }
+
+                SettingsDivider()
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Qualidade (Bitrate)", color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        listOf("128k", "192k", "256k", "320k").forEach { br ->
+                            SettingsChip(
+                                label = br,
+                                selected = s.bitrate == br,
+                                onClick = { viewModel.updateSettings { it.copy(bitrate = br) } },
+                            )
+                        }
+                    }
+                }
+
+                SettingsDivider()
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Downloads simultâneos", color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        listOf(1, 2, 3, 4, 6).forEach { count ->
+                            SettingsChip(
+                                label = "${count}x",
+                                selected = s.concurrency == count,
+                                onClick = { viewModel.updateSettings { it.copy(concurrency = count) } },
+                            )
+                        }
+                    }
+                }
+
+                SettingsDivider()
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Crossfade no player", color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("Transição suave entre o fim de uma faixa e o início da próxima.", color = TextMuted, fontSize = 11.sp)
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        listOf(0 to "Desligado", 3 to "3s", 5 to "5s", 8 to "8s").forEach { (sec, label) ->
+                            SettingsChip(
+                                label = label,
+                                selected = s.crossfadeSec == sec,
+                                onClick = { viewModel.updateSettings { it.copy(crossfadeSec = sec) } },
+                            )
+                        }
+                    }
+                }
+
+                SettingsDivider()
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Padronização de títulos", color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        listOf("Modo Título", "CAIXA ALTA", "Original").forEach { mode ->
+                            SettingsChip(
+                                label = mode,
+                                selected = s.titleCaseMode == mode,
+                                onClick = { viewModel.updateSettings { it.copy(titleCaseMode = mode) } },
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 3. ARQUIVOS E FILTROS (Tudo / Áudio)
+            SettingsSectionHeader("Arquivos e Filtros", Icons.Default.MusicNote)
+            SettingsCard {
+                SettingSwitch(
+                    label = "Embutir capa da música",
+                    subtitle = "Salva a arte do álbum dentro do arquivo de áudio.",
+                    checked = s.embedCover,
+                ) { v -> viewModel.updateSettings { it.copy(embedCover = v) } }
+                SettingsDivider()
+                SettingSwitch(
+                    label = "Limpar títulos do YouTube",
+                    subtitle = "Remove tags como (Vídeo Oficial), hashtags e emojis.",
+                    checked = s.cleanYouTubeTitles,
+                ) { v -> viewModel.updateSettings { it.copy(cleanYouTubeTitles = v) } }
+                SettingsDivider()
+                SettingSwitch(
+                    label = "SponsorBlock",
+                    subtitle = "Corta intros faladas, aplausos e silêncios automaticamente.",
+                    checked = s.sponsorBlock,
+                ) { v -> viewModel.updateSettings { it.copy(sponsorBlock = v) } }
+                SettingsDivider()
+                SettingSwitch(
+                    label = "Normalizar volume",
+                    subtitle = "Equilibra o volume para som automotivo (loudnorm).",
+                    checked = s.normalizeAudio,
+                ) { v -> viewModel.updateSettings { it.copy(normalizeAudio = v) } }
+                SettingsDivider()
+                SettingSwitch(
+                    label = "Letras sincronizadas (.lrc)",
+                    subtitle = "Baixa arquivo de letra junto com a música (opcional).",
+                    checked = s.downloadLyrics,
+                ) { v -> viewModel.updateSettings { it.copy(downloadLyrics = v) } }
+                SettingsDivider()
+                SettingSwitch(
+                    label = "Numerar faixas da playlist",
+                    subtitle = "Adiciona prefixo 01., 02., 03. no nome do arquivo.",
+                    checked = s.playlistNumbering,
+                ) { v -> viewModel.updateSettings { it.copy(playlistNumbering = v) } }
+                SettingsDivider()
+                SettingSwitch(
+                    label = "Criar subpasta por playlist",
+                    subtitle = "Organiza cada playlist em sua própria pasta.",
+                    checked = s.folderByPlaylist,
+                ) { v -> viewModel.updateSettings { it.copy(folderByPlaylist = v) } }
+            }
+        }
+
+        // ═══════════════════════════════════════════════════════════════
+        // 4. REDE & AUTOMAÇÃO (Tudo / Rede)
+        // ═══════════════════════════════════════════════════════════════
+        if (selectedCategory == 0 || selectedCategory == 2) {
+            SettingsSectionHeader("Rede e Automação", Icons.Default.Wifi)
+            SettingsCard {
+                SettingSwitch(
+                    label = "Baixar apenas no Wi-Fi",
+                    subtitle = "Protege seu pacote de dados móveis.",
+                    checked = s.wifiOnly,
+                ) { v -> viewModel.updateSettings { it.copy(wifiOnly = v) } }
+                SettingsDivider()
+                SettingSwitch(
+                    label = "Economia de dados no streaming",
+                    subtitle = "Usa áudio Opus leve quando estiver no 4G/5G.",
+                    checked = s.streamDataSaverOnCellular,
+                ) { v -> viewModel.updateSettings { it.copy(streamDataSaverOnCellular = v) } }
+                SettingsDivider()
+                SettingSwitch(
+                    label = "Pausar com bateria baixa",
+                    subtitle = "Pausa downloads se a bateria ficar abaixo de 20% fora da tomada.",
+                    checked = s.pauseLowBattery,
+                ) { v -> viewModel.updateSettings { it.copy(pauseLowBattery = v) } }
+                SettingsDivider()
+                SettingSwitch(
+                    label = "Auto-Play no Bluetooth",
+                    subtitle = "Retoma a música ao conectar no som do carro ou fone.",
+                    checked = s.bluetoothAutoPlay,
+                ) { v -> viewModel.updateSettings { it.copy(bluetoothAutoPlay = v) } }
+                SettingsDivider()
+                SettingSwitch(
+                    label = "Auto-Sync em segundo plano",
+                    subtitle = "Atualiza playlists salvas automaticamente no Wi-Fi.",
+                    checked = s.autoSyncEnabled,
+                ) { v -> viewModel.setAutoSync(enabled = v) }
+
+                AnimatedVisibility(visible = s.autoSyncEnabled) {
+                    Column(
+                        modifier = Modifier.padding(top = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text("Frequência do Auto-Sync", color = TextMuted, fontSize = 11.5.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(12 to "A cada 12h", 24 to "1x por dia (24h)").forEach { (hrs, label) ->
+                                SettingsChip(
+                                    label = label,
+                                    selected = s.autoSyncIntervalHours == hrs,
+                                    onClick = { viewModel.setAutoSync(enabled = true, intervalHours = hrs) },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ═══════════════════════════════════════════════════════════════
+        // 5. CONTAS & MOTOR (Tudo / Contas)
+        // ═══════════════════════════════════════════════════════════════
+        if (selectedCategory == 0 || selectedCategory == 3) {
+            SettingsSectionHeader("Contas e Motor", Icons.Default.AccountCircle)
+
+            // YouTube & Motor Nativo
+            SettingsCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("YouTube e Motor Nativo", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+                        Text(
+                            text = if (s.cookieFilePath.isNotBlank()) "Cookies configurados" else "Sem login (opcional — use se pedir login)",
+                            color = if (s.cookieFilePath.isNotBlank()) SpotifyGreen else TextMuted,
+                            fontSize = 11.5.sp,
+                        )
+                    }
+                    Surface(
+                        color = if (s.cookieFilePath.isNotBlank()) SpotifyGreen.copy(alpha = 0.16f) else BgCardAlt,
+                        shape = RoundedCornerShape(999.dp),
+                    ) {
+                        Text(
+                            text = if (s.cookieFilePath.isNotBlank()) "Ativo" else "Opcional",
+                            color = if (s.cookieFilePath.isNotBlank()) SpotifyGreen else TextMuted,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                        )
+                    }
+                }
+
+                Button(
+                    onClick = { ytLoginLauncher.launch(Intent(context, YouTubeLoginActivity::class.java)) },
+                    colors = ButtonDefaults.buttonColors(containerColor = SpotifyGreen, contentColor = Color.Black),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.Login, contentDescription = null, modifier = Modifier.size(17.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Fazer login no YouTube", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = { cookiePicker.launch(arrayOf("text/plain", "*/*")) },
+                        border = BorderStroke(1.dp, BorderSubtle),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                    ) {
+                        Text("Cookies (.txt)", color = TextPrimary, fontSize = 11.5.sp, maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = { viewModel.updateYtDlpEngine() },
+                        enabled = !state.isUpdatingEngine,
+                        border = BorderStroke(1.dp, SpotifyGreen.copy(alpha = 0.7f)),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                    ) {
+                        if (state.isUpdatingEngine) {
+                            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = SpotifyGreen)
+                        } else {
+                            Icon(Icons.Default.Refresh, contentDescription = null, tint = SpotifyGreen, modifier = Modifier.size(15.dp))
+                        }
+                        Spacer(Modifier.width(5.dp))
+                        Text("Atualizar yt-dlp", color = SpotifyGreen, fontWeight = FontWeight.Bold, fontSize = 11.5.sp, maxLines = 1)
+                    }
+                }
+                if (s.cookieFilePath.isNotBlank()) {
+                    TextButton(
+                        onClick = { viewModel.clearCookieFile() },
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+                    ) {
+                        Text("Remover cookies salvos", color = ErrorRed, fontSize = 11.5.sp)
+                    }
+                }
+            }
+
+            // API Oficial do Spotify (Opcional)
+            SettingsCard {
+                var spId by remember(s.spotifyClientId) { mutableStateOf(s.spotifyClientId) }
+                var spSecret by remember(s.spotifyClientSecret) { mutableStateOf(s.spotifyClientSecret) }
+                var showSpotifyTutorial by remember { mutableStateOf(false) }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text("API Oficial do Spotify", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
                     TextButton(
                         onClick = { showSpotifyTutorial = true },
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
@@ -4178,175 +4340,125 @@ private fun SettingsScreen(viewModel: BeatSyncViewModel, state: BeatSyncUiState)
                     }
                 }
                 Text(
-                    if (state.spotifyProxyAvailable) {
-                        "Proxy do servidor ativo (já funciona sem configurar). Ative abaixo apenas se quiser usar seu próprio Client ID e Secret."
-                    } else {
-                        "Opcional: informe seu Client ID e Client Secret do Spotify Developer para busca nativa no catálogo."
-                    },
-                    color = if (state.spotifyProxyAvailable) SpotifyGreen else TextMuted,
+                    "Opcional (exige Spotify Premium no Developer). YouTube Music e Deezer já funcionam grátis sem chave.",
+                    color = TextMuted,
                     fontSize = 11.5.sp,
                 )
-                SettingSwitch("Usar credenciais próprias do Spotify", s.spotifyApiEnabled) { v ->
-                    viewModel.updateSettings { it.copy(spotifyApiEnabled = v) }
-                }
-                if (s.spotifyApiEnabled) {
-                    OutlinedTextField(
-                        value = spId,
-                        onValueChange = {
-                            spId = it
-                            viewModel.updateSettings { st -> st.copy(spotifyClientId = it.trim()) }
-                        },
-                        label = { Text("Spotify Client ID", fontSize = 12.sp) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = spSecret,
-                        onValueChange = {
-                            spSecret = it
-                            viewModel.updateSettings { st -> st.copy(spotifyClientSecret = it.trim()) }
-                        },
-                        label = { Text("Spotify Client Secret", fontSize = 12.sp) },
-                        singleLine = true,
-                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Button(
-                        onClick = { viewModel.testSpotifyApiCredentials(spId, spSecret) },
-                        colors = ButtonDefaults.buttonColors(containerColor = SpotifyGreen, contentColor = Color.Black),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text("Testar e Salvar Credenciais Spotify", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                    }
-                }
-            }
+                SettingSwitch(
+                    label = "Ativar aba Spotify com credenciais próprias",
+                    checked = s.spotifyApiEnabled,
+                ) { v -> viewModel.updateSettings { it.copy(spotifyApiEnabled = v) } }
 
-            if (showSpotifyTutorial) {
-                AlertDialog(
-                    onDismissRequest = { showSpotifyTutorial = false },
-                    containerColor = BgCard,
-                    title = {
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("Tutorial rápido (1 min)", color = SpotifyGreen, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
-                            Text("Criar App no Spotify Developer", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
-                        }
-                    },
-                    text = {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(
-                                "1. Acesse developer.spotify.com/dashboard e entre com sua conta Spotify (gratuita ou Premium).\n\n" +
-                                    "2. Toque em 'Create app' e preencha:\n" +
-                                    "   • App name: BeatSync\n" +
-                                    "   • Redirect URIs: http://127.0.0.1:8888/callback (toque em Add)\n" +
-                                    "   • Marque a opção 'Web API'\n\n" +
-                                    "3. Aceite os termos e toque em 'Save'.\n\n" +
-                                    "4. Abra 'Settings' no app criado, copie o Client ID e toque em 'View client secret' para copiar o Client Secret.\n\n" +
-                                    "5. Cole ambos aqui no BeatSync e toque em 'Testar e Salvar'.",
-                                color = TextMuted,
-                                fontSize = 12.sp,
-                                lineHeight = 17.sp,
-                            )
-                        }
-                    },
-                    confirmButton = {
-                        Button(
-                            onClick = {
-                                showSpotifyTutorial = false
-                                runCatching {
-                                    context.startActivity(
-                                        Intent(Intent.ACTION_VIEW, Uri.parse("https://developer.spotify.com/dashboard"))
-                                    )
-                                }
+                AnimatedVisibility(visible = s.spotifyApiEnabled) {
+                    Column(
+                        modifier = Modifier.padding(top = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedTextField(
+                            value = spId,
+                            onValueChange = {
+                                spId = it
+                                viewModel.updateSettings { st -> st.copy(spotifyClientId = it.trim()) }
                             },
+                            label = { Text("Spotify Client ID", fontSize = 12.sp) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = spSecret,
+                            onValueChange = {
+                                spSecret = it
+                                viewModel.updateSettings { st -> st.copy(spotifyClientSecret = it.trim()) }
+                            },
+                            label = { Text("Spotify Client Secret", fontSize = 12.sp) },
+                            singleLine = true,
+                            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Button(
+                            onClick = { viewModel.testSpotifyApiCredentials(spId, spSecret) },
                             colors = ButtonDefaults.buttonColors(containerColor = SpotifyGreen, contentColor = Color.Black),
                             shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Text("Abrir Spotify Developer", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            Text("Testar e Salvar Credenciais", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                         }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = { showSpotifyTutorial = false }) {
-                            Text("Fechar", color = TextMuted)
-                        }
-                    },
-                )
-            }
-        }
+                    }
+                }
 
-        // Cookies & Motor yt-dlp
-        Card(
-            colors = CardDefaults.cardColors(containerColor = BgCard),
-            border = BorderStroke(1.dp, BorderSubtle),
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Conta YouTube & Motor Nativo", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                Text(
-                    text = if (s.cookieFilePath.isNotBlank()) "✓ Conta/cookies configurados" else "Sem login/cookies (opcional — use se o YouTube pedir login)",
-                    color = if (s.cookieFilePath.isNotBlank()) SpotifyGreen else TextMuted,
-                    fontSize = 12.sp,
-                )
-                Button(
-                    onClick = {
-                        ytLoginLauncher.launch(Intent(context, YouTubeLoginActivity::class.java))
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = SpotifyGreen, contentColor = Color.Black),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Icon(Icons.AutoMirrored.Filled.Login, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Fazer login no YouTube (embutido)", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        onClick = { cookiePicker.launch(arrayOf("text/plain", "*/*")) },
-                        border = BorderStroke(1.dp, BorderSubtle),
-                    ) {
-                        Text("Importar cookies.txt", color = TextPrimary, fontSize = 12.sp)
-                    }
-                    if (s.cookieFilePath.isNotBlank()) {
-                        TextButton(onClick = { viewModel.clearCookieFile() }) {
-                            Text("Remover", color = ErrorRed, fontSize = 12.sp)
-                        }
-                    }
-                }
-                Spacer(Modifier.height(4.dp))
-                OutlinedButton(
-                    onClick = { viewModel.updateYtDlpEngine() },
-                    enabled = !state.isUpdatingEngine,
-                    border = BorderStroke(1.dp, SpotifyGreen),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    if (state.isUpdatingEngine) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = SpotifyGreen)
-                    } else {
-                        Icon(Icons.Default.Refresh, contentDescription = null, tint = SpotifyGreen, modifier = Modifier.size(18.dp))
-                    }
-                    Spacer(Modifier.width(6.dp))
-                    Text("Atualizar yt-dlp agora", color = SpotifyGreen, fontWeight = FontWeight.Bold)
+                if (showSpotifyTutorial) {
+                    AlertDialog(
+                        onDismissRequest = { showSpotifyTutorial = false },
+                        containerColor = BgCard,
+                        title = {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("Tutorial rápido (1 min)", color = SpotifyGreen, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                Text("Criar App no Spotify Developer", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+                            }
+                        },
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    "Nota: o Spotify passou a exigir assinatura Spotify Premium ativa na conta dona do app para liberar a Web API.\n\n" +
+                                        "1. Acesse developer.spotify.com/dashboard e entre com sua conta Spotify Premium.\n\n" +
+                                        "2. Toque em 'Create app' e preencha:\n" +
+                                        "   • App name: BeatSync\n" +
+                                        "   • Redirect URIs: http://127.0.0.1:8888/callback (toque em Add)\n" +
+                                        "   • Marque a opção 'Web API'\n\n" +
+                                        "3. Aceite os termos e toque em 'Save'.\n\n" +
+                                        "4. Abra 'Settings' no app criado, copie o Client ID e toque em 'View client secret' para copiar o Client Secret.\n\n" +
+                                        "5. Cole ambos aqui no BeatSync e toque em 'Testar e Salvar'.",
+                                    color = TextMuted,
+                                    fontSize = 12.sp,
+                                    lineHeight = 17.sp,
+                                )
+                            }
+                        },
+                        confirmButton = {
+                            Button(
+                                onClick = {
+                                    showSpotifyTutorial = false
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(Intent.ACTION_VIEW, Uri.parse("https://developer.spotify.com/dashboard"))
+                                        )
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = SpotifyGreen, contentColor = Color.Black),
+                                shape = RoundedCornerShape(10.dp),
+                            ) {
+                                Text("Abrir Spotify Developer", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { showSpotifyTutorial = false }) {
+                                Text("Fechar", color = TextMuted)
+                            }
+                        },
+                    )
                 }
             }
         }
 
-        // Backup & Restauração JSON (compatível com PC)
-        Card(
-            colors = CardDefaults.cardColors(containerColor = BgCard),
-            border = BorderStroke(1.dp, BorderSubtle),
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Backup das Playlists (JSON)", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+        // ═══════════════════════════════════════════════════════════════
+        // 6. BACKUP, ATUALIZAÇÕES & AJUDA (Tudo / Sistema)
+        // ═══════════════════════════════════════════════════════════════
+        if (selectedCategory == 0 || selectedCategory == 4) {
+            SettingsSectionHeader("Backup e Atualizações", Icons.Default.SystemUpdate)
+
+            // Backup JSON
+            SettingsCard {
+                Text("Backup das Playlists (JSON)", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
                 Text(
-                    "Exporte ou importe suas playlists do Sync e configurações (compatível com o BeatSync do PC).",
+                    "Exporte ou importe suas playlists e ajustes (compatível com o BeatSync do PC).",
                     color = TextMuted,
-                    fontSize = 12.sp,
+                    fontSize = 11.5.sp,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     OutlinedButton(
                         onClick = { exportBackupLauncher.launch("beatsync_backup.json") },
                         border = BorderStroke(1.dp, BorderSubtle),
+                        shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.weight(1f),
                     ) {
                         Icon(Icons.Default.SaveAlt, contentDescription = null, tint = SpotifyGreen, modifier = Modifier.size(16.dp))
@@ -4356,6 +4468,7 @@ private fun SettingsScreen(viewModel: BeatSyncViewModel, state: BeatSyncUiState)
                     OutlinedButton(
                         onClick = { importBackupLauncher.launch(arrayOf("application/json", "*/*")) },
                         border = BorderStroke(1.dp, BorderSubtle),
+                        shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.weight(1f),
                     ) {
                         Icon(Icons.Default.UploadFile, contentDescription = null, tint = SpotifyGreen, modifier = Modifier.size(16.dp))
@@ -4364,108 +4477,283 @@ private fun SettingsScreen(viewModel: BeatSyncViewModel, state: BeatSyncUiState)
                     }
                 }
             }
-        }
 
-        // Card de Atualização Automática (SHA-256 + FileProvider)
-        Card(
-            colors = CardDefaults.cardColors(containerColor = BgCard),
-            border = BorderStroke(1.dp, BorderSubtle),
-            shape = RoundedCornerShape(14.dp),
-        ) {
-            val installedVer = remember { AppUpdater.installedVersionName(context) }
-            val installedCode = remember { AppUpdater.installedVersionCode(context) }
-            var updUrl by remember(s.updateServerUrl) { mutableStateOf(s.updateServerUrl) }
-            var updTok by remember(s.updateAuthToken) { mutableStateOf(s.updateAuthToken) }
-            val act = context as? Activity
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Atualização Automática (OTA)", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                Text(
-                    "Versão instalada: v$installedVer (build $installedCode). Baixa e valida SHA-256 automaticamente via servidor próprio.",
-                    color = TextMuted,
-                    fontSize = 11.5.sp,
-                )
-                OutlinedTextField(
-                    value = updUrl,
-                    onValueChange = {
-                        updUrl = it
-                        viewModel.updateSettings { cur -> cur.copy(updateServerUrl = it.trim()) }
-                    },
-                    label = { Text("URL do Servidor (ex: https://seu-site/dl)", fontSize = 11.sp) },
-                    singleLine = true,
+            // Atualização Automática (OTA) — visual limpo com servidor avançado recolhido
+            SettingsCard {
+                var updUrl by remember(s.updateServerUrl) { mutableStateOf(s.updateServerUrl) }
+                var updTok by remember(s.updateAuthToken) { mutableStateOf(s.updateAuthToken) }
+                var showAdvancedOta by remember { mutableStateOf(false) }
+                val act = context as? Activity
+                val availUpd = state.availableUpdate
+                val dlPct = state.updateDownloadPct
+                val isCachedReady = remember(availUpd?.sha256, dlPct) {
+                    if (availUpd != null && dlPct == null && act != null) AppUpdater.isCachedUpdateReady(act, availUpd) else false
+                }
+
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = updTok,
-                    onValueChange = {
-                        updTok = it
-                        viewModel.updateSettings { cur -> cur.copy(updateAuthToken = it.trim()) }
-                    },
-                    label = { Text("Token Bearer (opcional)", fontSize = 11.sp) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("Atualização do App (OTA)", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+                        Text("Versão v$installedVer · build $installedCode", color = TextMuted, fontSize = 11.5.sp)
+                    }
+                    Surface(
+                        color = if (availUpd != null) SpotifyGreen.copy(alpha = 0.16f) else BgCardAlt,
+                        shape = RoundedCornerShape(999.dp),
+                    ) {
+                        Text(
+                            text = if (availUpd != null) "v${availUpd.versionName}" else "Atualizado",
+                            color = if (availUpd != null) SpotifyGreen else TextMuted,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                        )
+                    }
+                }
+
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     Button(
                         onClick = { viewModel.checkAppUpdate(silent = false) },
                         enabled = !state.isCheckingUpdate,
-                        colors = ButtonDefaults.buttonColors(containerColor = SpotifyGreen, contentColor = Color.Black),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = SpotifyGreen,
+                            contentColor = Color.Black,
+                            disabledContainerColor = SpotifyGreen.copy(alpha = 0.7f),
+                            disabledContentColor = Color.Black,
+                        ),
+                        shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.weight(1f),
                     ) {
                         Text(
-                            if (state.isCheckingUpdate) "Verificando..." else "Verificar Atualização",
+                            if (state.isCheckingUpdate) "Verificando..." else "Verificar",
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.sp,
                         )
                     }
-                    if (state.availableUpdate != null && act != null) {
-                        OutlinedButton(
+                    if (availUpd != null && act != null) {
+                        Button(
                             onClick = { viewModel.installAvailableUpdate(act) },
-                            enabled = state.updateDownloadPct == null,
-                            border = BorderStroke(1.dp, SpotifyGreen),
+                            enabled = dlPct == null,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = SpotifyGreen,
+                                contentColor = Color.Black,
+                                disabledContainerColor = SpotifyGreen,
+                                disabledContentColor = Color.Black,
+                            ),
+                            shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.weight(1f),
                         ) {
                             Text(
-                                state.updateDownloadPct?.let { "Baixando $it%" } ?: "Instalar v${state.availableUpdate.versionName}",
-                                color = SpotifyGreen,
+                                when {
+                                    dlPct != null -> if (dlPct > 0) "Baixando $dlPct%" else "Baixando..."
+                                    isCachedReady -> "Instalar agora"
+                                    else -> "Atualizar"
+                                },
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 12.sp,
                             )
                         }
                     }
                 }
+
+                if (dlPct != null) {
+                    LinearProgressIndicator(
+                        progress = { (dlPct.coerceIn(0, 100)) / 100f },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(3.dp)
+                            .clip(RoundedCornerShape(999.dp)),
+                        color = SpotifyGreen,
+                        trackColor = BorderSubtle,
+                    )
+                }
+
+                // Toggle discreto para servidor personalizado
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { showAdvancedOta = !showAdvancedOta }
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text("Servidor personalizado (Avançado)", color = TextMuted, fontSize = 11.5.sp)
+                    Icon(
+                        imageVector = if (showAdvancedOta) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        contentDescription = null,
+                        tint = TextMuted,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+
+                AnimatedVisibility(visible = showAdvancedOta) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = updUrl,
+                            onValueChange = {
+                                updUrl = it
+                                viewModel.updateSettings { cur -> cur.copy(updateServerUrl = it.trim()) }
+                            },
+                            label = { Text("URL do Servidor OTA", fontSize = 11.sp) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = updTok,
+                            onValueChange = {
+                                updTok = it
+                                viewModel.updateSettings { cur -> cur.copy(updateAuthToken = it.trim()) }
+                            },
+                            label = { Text("Token Bearer (opcional)", fontSize = 11.sp) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            }
+
+            // Ajuda e Guias (sem duplicação)
+            SettingsSectionHeader("Ajuda e Guias", Icons.Default.HelpOutline)
+            SettingsCard {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = { viewModel.reopenOnboarding() },
+                        border = BorderStroke(1.dp, BorderSubtle),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                    ) {
+                        Text("Boas-vindas", color = TextPrimary, fontSize = 12.sp, maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = { viewModel.reopenCoachTour() },
+                        border = BorderStroke(1.dp, SpotifyGreen.copy(alpha = 0.6f)),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                    ) {
+                        Text("Guia Interativo", color = SpotifyGreen, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
+                }
             }
         }
 
-        // Rever Boas-vindas e Guia Interativo de Ajuda
-        OutlinedButton(
-            onClick = { viewModel.reopenOnboarding() },
-            border = BorderStroke(1.dp, BorderSubtle),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text("Rever Boas-vindas & Check de Permissões", color = TextMuted, fontSize = 12.sp)
-        }
-        OutlinedButton(
-            onClick = { viewModel.reopenCoachTour() },
-            border = BorderStroke(1.dp, SpotifyGreen.copy(alpha = 0.5f)),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text("Rever Guia Interativo de Ajuda", color = SpotifyGreen, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-        }
+        Spacer(Modifier.height(12.dp))
     }
 }
 
 @Composable
-private fun SettingSwitch(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+private fun SettingsSectionHeader(title: String, icon: ImageVector) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.padding(top = 4.dp, start = 2.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(24.dp)
+                .clip(CircleShape)
+                .background(SpotifyGreen.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, contentDescription = null, tint = SpotifyGreen, modifier = Modifier.size(14.dp))
+        }
+        Text(
+            text = title.uppercase(),
+            color = TextMuted,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.8.sp,
+        )
+    }
+}
+
+@Composable
+private fun SettingsCard(content: @Composable ColumnScope.() -> Unit) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = BgCard),
+        border = BorderStroke(1.dp, BorderSubtle),
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            content = content,
+        )
+    }
+}
+
+@Composable
+private fun SettingsDivider() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(1.dp)
+            .background(BorderSubtle.copy(alpha = 0.55f))
+    )
+}
+
+@Composable
+private fun SettingsChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = {
+            Text(
+                label,
+                fontSize = 11.5.sp,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            )
+        },
+        colors = FilterChipDefaults.filterChipColors(
+            selectedContainerColor = SpotifyGreen,
+            selectedLabelColor = Color.Black,
+            containerColor = BgCardAlt,
+            labelColor = TextPrimary,
+        ),
+        border = FilterChipDefaults.filterChipBorder(
+            enabled = true,
+            selected = selected,
+            borderColor = BorderSubtle,
+            selectedBorderColor = SpotifyGreen,
+        ),
+    )
+}
+
+@Composable
+private fun SettingSwitch(
+    label: String,
+    checked: Boolean,
+    subtitle: String? = null,
+    onCheckedChange: (Boolean) -> Unit,
+) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Text(label, color = TextPrimary, fontSize = 13.sp, modifier = Modifier.weight(1f).padding(end = 10.dp))
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(label, color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            if (!subtitle.isNullOrBlank()) {
+                Text(subtitle, color = TextMuted, fontSize = 11.sp, lineHeight = 14.sp)
+            }
+        }
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(checkedTrackColor = SpotifyGreen, checkedThumbColor = Color.White),
+            colors = SwitchDefaults.colors(
+                checkedTrackColor = SpotifyGreen,
+                checkedThumbColor = Color.White,
+            ),
         )
     }
 }

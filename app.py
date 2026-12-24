@@ -3165,9 +3165,79 @@ class SpotdlGUI(ctk.CTk):
 
     def _build_settings_tab(self, parent: ctk.CTkFrame) -> None:
         parent.grid_columnconfigure(0, weight=1)
-        parent.grid_rowconfigure(0, weight=1)
+        parent.grid_rowconfigure(1, weight=1)
+
+        # Cabeçalho + barra de filtro por categoria (fixa no topo)
+        hdr = ctk.CTkFrame(parent, fg_color="transparent")
+        hdr.grid(row=0, column=0, sticky="ew", padx=2, pady=(0, 10))
+        hdr.grid_columnconfigure(0, weight=1)
+
+        title_row = ctk.CTkFrame(hdr, fg_color="transparent")
+        title_row.grid(row=0, column=0, sticky="ew", pady=(0, 8))
+        title_row.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(
+            title_row,
+            text="Configurações",
+            font=ctk.CTkFont(size=18, weight="bold"),
+            text_color=TEXT_PRIMARY,
+            anchor="w",
+        ).grid(row=0, column=0, sticky="w")
+        ctk.CTkButton(
+            title_row,
+            text="Salvar e aplicar",
+            height=30,
+            corner_radius=15,
+            fg_color=SPOTIFY_GREEN,
+            hover_color=SPOTIFY_GREEN_HOVER,
+            text_color="#000000",
+            font=ctk.CTkFont(size=11, weight="bold"),
+            command=self._apply_settings,
+        ).grid(row=0, column=1, sticky="e")
+
+        cat_bar = ctk.CTkFrame(hdr, fg_color="transparent")
+        cat_bar.grid(row=1, column=0, sticky="w")
+        self._settings_cat_btns: dict[str, ctk.CTkButton] = {}
+        self._settings_sections: list[tuple[str, ctk.CTkFrame]] = []
+        cat_defs = [
+            ("all", "Todas"),
+            ("audio", "Áudio & Download"),
+            ("storage", "Armazenamento"),
+            ("accounts", "Contas & API"),
+            ("system", "Sistema & OTA"),
+        ]
+
+        def _select_settings_cat(cat_key: str) -> None:
+            for k, b in self._settings_cat_btns.items():
+                active = k == cat_key
+                b.configure(
+                    fg_color=SPOTIFY_GREEN if active else BG_CARD_ALT,
+                    text_color="#000000" if active else TEXT_PRIMARY,
+                    hover_color=SPOTIFY_GREEN_HOVER if active else BORDER_SUBTLE,
+                )
+            for sec_cat, frame in self._settings_sections:
+                if cat_key == "all" or sec_cat == cat_key:
+                    frame.grid()
+                else:
+                    frame.grid_remove()
+
+        for idx, (ck, clabel) in enumerate(cat_defs):
+            active = ck == "all"
+            cb = ctk.CTkButton(
+                cat_bar,
+                text=clabel,
+                height=28,
+                corner_radius=14,
+                font=ctk.CTkFont(size=11, weight="bold"),
+                fg_color=SPOTIFY_GREEN if active else BG_CARD_ALT,
+                hover_color=SPOTIFY_GREEN_HOVER if active else BORDER_SUBTLE,
+                text_color="#000000" if active else TEXT_PRIMARY,
+                command=lambda k=ck: _select_settings_cat(k),
+            )
+            cb.grid(row=0, column=idx, padx=(0, 6))
+            self._settings_cat_btns[ck] = cb
+
         scroll = ctk.CTkScrollableFrame(parent, label_text="", fg_color="transparent")
-        scroll.grid(row=0, column=0, sticky="nsew")
+        scroll.grid(row=1, column=0, sticky="nsew")
         scroll.grid_columnconfigure(0, weight=1)
 
         presets_card = self._section(
@@ -3176,6 +3246,7 @@ class SpotdlGUI(ctk.CTk):
             "Aplique um conjunto pronto de configurações com 1 clique.",
         )
         presets_card.grid(row=0, column=0, sticky="ew", pady=(0, 10))
+        self._settings_sections.append(("audio", presets_card))
         p_row = ctk.CTkFrame(presets_card._body, fg_color="transparent")
         p_row.grid(row=0, column=0, sticky="ew")
         for idx, preset_name in enumerate(PRESETS):
@@ -3190,6 +3261,7 @@ class SpotdlGUI(ctk.CTk):
 
         storage = self._section(scroll, "Armazenamento e Nome dos Arquivos", "Onde e como salvar as músicas.")
         storage.grid(row=1, column=0, sticky="ew", pady=(0, 10))
+        self._settings_sections.append(("storage", storage))
         sbody = storage._body
         dir_frame = ctk.CTkFrame(sbody, fg_color="transparent")
         dir_frame.grid(row=0, column=0, sticky="ew", pady=(0, 8))
@@ -3246,6 +3318,7 @@ class SpotdlGUI(ctk.CTk):
 
         audio = self._section(scroll, "Download, Áudio e Pioneer Pro", "Qualidade, normalização, capas e letras.")
         audio.grid(row=2, column=0, sticky="ew", pady=(0, 10))
+        self._settings_sections.append(("audio", audio))
         abody = audio._body
 
         mode_row = ctk.CTkFrame(abody, fg_color="transparent")
@@ -3360,6 +3433,7 @@ class SpotdlGUI(ctk.CTk):
             "Use cookies do navegador ou um arquivo cookies.txt para autenticação e qualidade até 256 kbps.",
         )
         premium.grid(row=3, column=0, sticky="ew", pady=(0, 10))
+        self._settings_sections.append(("accounts", premium))
         pbody = premium._body
         browser_row = ctk.CTkFrame(pbody, fg_color="transparent")
         browser_row.grid(row=0, column=0, sticky="w", pady=(0, 8))
@@ -3383,6 +3457,7 @@ class SpotdlGUI(ctk.CTk):
 
         behavior = self._section(scroll, "Comportamento, Aparência e Sistema")
         behavior.grid(row=4, column=0, sticky="ew", pady=(0, 10))
+        self._settings_sections.append(("system", behavior))
         bbody = behavior._body
 
         ctk.CTkCheckBox(
@@ -3440,6 +3515,7 @@ class SpotdlGUI(ctk.CTk):
             "Exporte ou importe suas playlists Sync e configurações em JSON — funciona entre PC e Android.",
         )
         backup_sec.grid(row=5, column=0, sticky="ew", pady=(0, 10))
+        self._settings_sections.append(("system", backup_sec))
         bk_body = backup_sec._body
         bk_row = ctk.CTkFrame(bk_body, fg_color="transparent")
         bk_row.grid(row=0, column=0, sticky="w")
@@ -3461,21 +3537,48 @@ class SpotdlGUI(ctk.CTk):
 
         sp_api_sec = self._section(
             scroll,
-            "API Oficial do Spotify (Credenciais Personalizadas — Opcional)",
-            "Por padrão o BeatSync usa o proxy seguro do servidor. Ative e preencha abaixo somente se quiser usar seu próprio Client ID e Secret.",
+            "API Oficial do Spotify (Opcional — Requer Spotify Premium)",
+            "YouTube Music e Deezer já funcionam grátis sem chave. Ative abaixo somente se quiser usar seu próprio Client ID e Secret.",
         )
         sp_api_sec.grid(row=6, column=0, sticky="ew", pady=(0, 10))
+        self._settings_sections.append(("accounts", sp_api_sec))
         sp_body = sp_api_sec._body
         sp_body.grid_columnconfigure(0, weight=1)
-        ctk.CTkCheckBox(
-            sp_body,
-            text="Ativar busca nativa no Spotify via API Oficial",
-            variable=self._spotify_api_enabled,
-            command=self._persist_settings,
-        ).grid(row=0, column=0, sticky="w", pady=(0, 8))
 
-        sp_grid = ctk.CTkFrame(sp_body, fg_color="transparent")
-        sp_grid.grid(row=1, column=0, sticky="ew")
+        sp_fields_wrap = ctk.CTkFrame(sp_body, fg_color="transparent")
+        sp_fields_wrap.grid_columnconfigure(0, weight=1)
+
+        def _toggle_sp_fields() -> None:
+            self._persist_settings()
+            if self._spotify_api_enabled.get():
+                sp_fields_wrap.grid(row=1, column=0, sticky="ew", pady=(6, 0))
+            else:
+                sp_fields_wrap.grid_remove()
+
+        sp_top = ctk.CTkFrame(sp_body, fg_color="transparent")
+        sp_top.grid(row=0, column=0, sticky="ew")
+        sp_top.grid_columnconfigure(0, weight=1)
+        ctk.CTkCheckBox(
+            sp_top,
+            text="Ativar aba Spotify com credenciais próprias",
+            variable=self._spotify_api_enabled,
+            command=_toggle_sp_fields,
+        ).grid(row=0, column=0, sticky="w")
+        ctk.CTkButton(
+            sp_top,
+            text="Como criar? (Tutorial)",
+            height=26,
+            corner_radius=8,
+            fg_color="transparent",
+            border_width=1,
+            border_color=BORDER_SUBTLE,
+            text_color=SPOTIFY_GREEN,
+            font=ctk.CTkFont(size=11, weight="bold"),
+            command=self._open_spotify_api_tutorial_modal,
+        ).grid(row=0, column=1, sticky="e")
+
+        sp_grid = ctk.CTkFrame(sp_fields_wrap, fg_color="transparent")
+        sp_grid.grid(row=0, column=0, sticky="ew")
         sp_grid.grid_columnconfigure(1, weight=1)
         ctk.CTkLabel(sp_grid, text="Client ID:", font=ctk.CTkFont(size=12)).grid(row=0, column=0, padx=(0, 8), pady=3, sticky="w")
         ctk.CTkEntry(
@@ -3487,10 +3590,8 @@ class SpotdlGUI(ctk.CTk):
             sp_grid, textvariable=self._spotify_client_secret, placeholder_text="Cole o Spotify Client Secret",
             show="•", fg_color=BG_CARD_ALT, border_color=BORDER_SUBTLE,
         ).grid(row=1, column=1, sticky="ew", pady=3)
-        sp_btns = ctk.CTkFrame(sp_body, fg_color="transparent")
-        sp_btns.grid(row=2, column=0, sticky="w", pady=(8, 0))
         ctk.CTkButton(
-            sp_btns,
+            sp_fields_wrap,
             text="Testar e Salvar Credenciais Spotify",
             height=30,
             corner_radius=8,
@@ -3499,56 +3600,22 @@ class SpotdlGUI(ctk.CTk):
             text_color="#000000",
             font=ctk.CTkFont(size=11, weight="bold"),
             command=self._test_spotify_api_credentials,
-        ).grid(row=0, column=0, padx=(0, 8))
-        ctk.CTkButton(
-            sp_btns,
-            text="Como criar? (Tutorial)",
-            height=30,
-            corner_radius=8,
-            fg_color="transparent",
-            border_width=1,
-            border_color=BORDER_SUBTLE,
-            text_color=TEXT_PRIMARY,
-            font=ctk.CTkFont(size=11, weight="bold"),
-            command=self._open_spotify_api_tutorial_modal,
-        ).grid(row=0, column=1)
+        ).grid(row=1, column=0, sticky="w", pady=(8, 0))
+        if self._spotify_api_enabled.get():
+            sp_fields_wrap.grid(row=1, column=0, sticky="ew", pady=(6, 0))
 
         ota_sec = self._section(
             scroll,
             f"Atualização Automática (OTA)  ·  v{APP_VERSION}",
-            "Verifica beatsync-version.json, valida SHA-256 e atualiza o BeatSync.exe automaticamente (mesmo padrão do DeskRemote).",
+            "Verifica novas versões, valida integridade SHA-256 e atualiza o BeatSync automaticamente.",
         )
         ota_sec.grid(row=7, column=0, sticky="ew", pady=(0, 10))
+        self._settings_sections.append(("system", ota_sec))
         ota_body = ota_sec._body
         ota_body.grid_columnconfigure(0, weight=1)
 
-        ota_grid = ctk.CTkFrame(ota_body, fg_color="transparent")
-        ota_grid.grid(row=0, column=0, sticky="ew")
-        ota_grid.grid_columnconfigure(1, weight=1)
-        ctk.CTkLabel(ota_grid, text="URL do Servidor:", font=ctk.CTkFont(size=12)).grid(
-            row=0, column=0, padx=(0, 8), pady=3, sticky="w"
-        )
-        ctk.CTkEntry(
-            ota_grid,
-            textvariable=self._update_server_url,
-            placeholder_text="https://seu-servidor.com/dl",
-            fg_color=BG_CARD_ALT,
-            border_color=BORDER_SUBTLE,
-        ).grid(row=0, column=1, sticky="ew", pady=3)
-        ctk.CTkLabel(ota_grid, text="Token (opcional):", font=ctk.CTkFont(size=12)).grid(
-            row=1, column=0, padx=(0, 8), pady=3, sticky="w"
-        )
-        ctk.CTkEntry(
-            ota_grid,
-            textvariable=self._update_auth_token,
-            placeholder_text="Bearer token (se o servidor exigir)",
-            show="•",
-            fg_color=BG_CARD_ALT,
-            border_color=BORDER_SUBTLE,
-        ).grid(row=1, column=1, sticky="ew", pady=3)
-
         ota_actions = ctk.CTkFrame(ota_body, fg_color="transparent")
-        ota_actions.grid(row=1, column=0, sticky="w", pady=(8, 4))
+        ota_actions.grid(row=0, column=0, sticky="ew", pady=(0, 6))
         ctk.CTkButton(
             ota_actions,
             text=" Verificar Atualização",
@@ -3577,7 +3644,54 @@ class SpotdlGUI(ctk.CTk):
             state="normal" if self._available_desktop_update else "disabled",
             command=self._install_desktop_update,
         )
-        self._ota_install_btn.grid(row=0, column=1)
+        self._ota_install_btn.grid(row=0, column=1, padx=(0, 8))
+
+        ota_adv_visible = [False]
+        ota_grid = ctk.CTkFrame(ota_body, fg_color="transparent")
+        ota_grid.grid_columnconfigure(1, weight=1)
+        ctk.CTkLabel(ota_grid, text="URL do Servidor:", font=ctk.CTkFont(size=12)).grid(
+            row=0, column=0, padx=(0, 8), pady=3, sticky="w"
+        )
+        ctk.CTkEntry(
+            ota_grid,
+            textvariable=self._update_server_url,
+            placeholder_text="https://beatsync.brunodev.com.br/dl",
+            fg_color=BG_CARD_ALT,
+            border_color=BORDER_SUBTLE,
+        ).grid(row=0, column=1, sticky="ew", pady=3)
+        ctk.CTkLabel(ota_grid, text="Token (opcional):", font=ctk.CTkFont(size=12)).grid(
+            row=1, column=0, padx=(0, 8), pady=3, sticky="w"
+        )
+        ctk.CTkEntry(
+            ota_grid,
+            textvariable=self._update_auth_token,
+            placeholder_text="Bearer token (se o servidor exigir)",
+            show="•",
+            fg_color=BG_CARD_ALT,
+            border_color=BORDER_SUBTLE,
+        ).grid(row=1, column=1, sticky="ew", pady=3)
+
+        def _toggle_ota_adv() -> None:
+            ota_adv_visible[0] = not ota_adv_visible[0]
+            if ota_adv_visible[0]:
+                ota_grid.grid(row=2, column=0, sticky="ew", pady=(6, 0))
+                ota_adv_btn.configure(text="Ocultar servidor avançado")
+            else:
+                ota_grid.grid_remove()
+                ota_adv_btn.configure(text="Servidor avançado")
+
+        ota_adv_btn = ctk.CTkButton(
+            ota_actions,
+            text="Servidor avançado",
+            height=30,
+            corner_radius=8,
+            fg_color="transparent",
+            hover_color=BG_CARD_ALT,
+            text_color=TEXT_MUTED,
+            font=ctk.CTkFont(size=11),
+            command=_toggle_ota_adv,
+        )
+        ota_adv_btn.grid(row=0, column=2)
 
         init_ota_msg = (
             f"Nova versão v{self._available_desktop_update.version} disponível!"
@@ -3591,13 +3705,7 @@ class SpotdlGUI(ctk.CTk):
             text_color=SPOTIFY_GREEN if self._available_desktop_update else TEXT_MUTED,
             anchor="w",
         )
-        self._ota_status_label.grid(row=2, column=0, sticky="w", pady=(2, 0))
-
-        ctk.CTkButton(
-            scroll, text="Salvar e aplicar", height=36, corner_radius=18,
-            fg_color=SPOTIFY_GREEN, hover_color=SPOTIFY_GREEN_HOVER,
-            font=ctk.CTkFont(size=12, weight="bold"), command=self._apply_settings,
-        ).grid(row=8, column=0, sticky="w", pady=(4, 16))
+        self._ota_status_label.grid(row=1, column=0, sticky="w", pady=(2, 0))
 
     # --- Ações de Configuração ---
 
