@@ -736,11 +736,39 @@ class BeatSyncViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             val res = withContext(Dispatchers.IO) {
                 runCatching {
+                    val extRoot = android.os.Environment.getExternalStorageDirectory().absolutePath.trimEnd('/')
+                    fun resolveAbsolutePath(tr: LibraryTrack): String {
+                        val rawUri = runCatching { Uri.parse(tr.uri) }.getOrNull()
+                        if (rawUri != null && rawUri.scheme == "content" && tr.uri.contains("media")) {
+                            runCatching {
+                                ctx.contentResolver.query(
+                                    rawUri,
+                                    arrayOf(android.provider.MediaStore.Audio.Media.DATA),
+                                    null,
+                                    null,
+                                    null,
+                                )?.use { c ->
+                                    if (c.moveToFirst()) {
+                                        val p = c.getString(0)
+                                        if (!p.isNullOrBlank()) return p
+                                    }
+                                }
+                            }
+                        }
+                        val dp = tr.displayPath.trim().replace("//", "/")
+                        return when {
+                            dp.startsWith("/") -> dp
+                            dp.startsWith("Music/", ignoreCase = true) ||
+                                dp.startsWith("Download/", ignoreCase = true) -> "$extRoot/$dp"
+                            else -> "$extRoot/Music/BeatSync/$dp"
+                        }
+                    }
+
                     val m3u = buildString {
                         appendLine("#EXTM3U")
                         for (tr in tracks) {
                             appendLine("#EXTINF:${tr.durationSec},${tr.artist} - ${tr.title}")
-                            appendLine(tr.displayPath.substringAfterLast('/'))
+                            appendLine(resolveAbsolutePath(tr))
                         }
                     }
                     ctx.contentResolver.openOutputStream(uri)?.use { out ->
@@ -748,7 +776,7 @@ class BeatSyncViewModel(application: Application) : AndroidViewModel(application
                     } ?: error("Não foi possível gravar o arquivo .m3u.")
                 }
             }
-            res.onSuccess { showToast("✓ Playlist .m3u exportada (${tracks.size} faixas)!") }
+            res.onSuccess { showToast("Playlist .m3u exportada (${tracks.size} faixas)!") }
                 .onFailure { showToast("Erro ao exportar .m3u: ${it.message}") }
         }
     }

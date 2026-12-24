@@ -5267,7 +5267,7 @@ class SpotdlGUI(ctk.CTk):
                 ext = self._format.get() or "mp3"
                 lines.append(f"{idx:02d}. {s.name} - {artist}.{ext}")
         try:
-            Path(path).write_text("\n".join(lines) + "\n", encoding="utf-8")
+            Path(path).write_text("\n".join(lines) + "\n", encoding="utf-8-sig")
             self._set_status(f"Playlist .m3u exportada para {Path(path).name}")
             self._show_toast(f"✓ Playlist .m3u salva: {Path(path).name}")
         except OSError as exc:
